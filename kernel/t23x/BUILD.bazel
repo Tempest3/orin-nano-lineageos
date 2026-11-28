@@ -1,0 +1,37 @@
+# orin-lineage: Bazel package for NVIDIA's T23x device trees (hardware/nvidia/t23x/nv-public, L4T rel-39).
+# Installed by scripts/kernel-setup.sh. Target board: Jetson Orin Nano dev kit (p3768-0000 + p3767-0005), "Super".
+load("@rules_devicetree//devicetree:devicetree_library.bzl", "devicetree_library")
+load("@rules_devicetree//devicetree:dtb.bzl", "dtb")
+
+package(default_visibility = ["//visibility:public"])
+
+devicetree_library(
+    name = "all_t23x_dts",
+    hdrs = glob([
+        "*.dts",
+        "*.dtsi",
+        "nv-platform/*.dts",
+        "nv-platform/*.dtsi",
+        "nv-soc/*.dtsi",
+        "include/**/*.h",
+    ]),
+    includes = [
+        ".",
+        "nv-platform",
+        "include/nvidia-oot",
+        "include/platforms",
+    ],
+    deps = ["//vendor/nvidia/kernel:dtc_includes_aarch64"],
+)
+
+dtb(
+    name = "tegra234-p3768-0000+p3767-0005-nv-super.dtb",
+    srcs = ["nv-platform/tegra234-p3768-0000+p3767-0005-nv-super.dts"],
+    generate_symbols = True,
+    deps = [":all_t23x_dts"],
+)
+
+filegroup(
+    name = "dtbs",
+    srcs = ["tegra234-p3768-0000+p3767-0005-nv-super.dtb"],
+)

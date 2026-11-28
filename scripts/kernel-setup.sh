@@ -17,6 +17,7 @@ python3 "$O/gen-tegra234-build.py" "$K/vendor/nvidia/tegra/BUILD.bazel" "$K/vend
 cp "$O/nvidia-build/kleaf/BUILD.bazel" "$K/nvidia-build/kleaf/BUILD.bazel"
 cp "$O/nvgpu-root/BUILD.bazel" "$K/nvgpu/BUILD.bazel"
 cp "$O/nvdisplay/BUILD.bazel" "$O/nvdisplay/GNUmakefile" "$K/nvdisplay/"   # nvdisplay Kleaf package
+cp "$O/t23x/BUILD.bazel" "$K/hardware/nvidia/t23x/nv-public/"   # T23x device trees
 cp "$O/conftest/kleaf-gen.mk" "$K/ootm/nvidia-public/scripts/conftest/kleaf-gen.mk"
 
 INC='ifeq ($(CONFIG_TEGRA_KLEAF_BUILD),y)

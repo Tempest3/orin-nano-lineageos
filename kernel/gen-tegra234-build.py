@@ -64,6 +64,7 @@ kernel_module_group(
         "//hwpm/drivers/tegra/hwpm:hwpm",
         "//ootm/nvidia-public:nvoot",
         "//nvgpu/drivers/gpu/nvgpu:nvgpu",
+        "//nvdisplay:nvdisplay",
     ],
 )
 
@@ -77,7 +78,8 @@ kernel_modules_install(
 pkg_files(
     name = "tegra234_dist_files",
     srcs = [
-        ":kernel_tegra234",
+        # not ":kernel_tegra234": its modules are also in tegra234_modules_install (duplicate dest); Image = GKI
+        "//hardware/nvidia/t23x/nv-public:dtbs",
         ":tegra234_modules_install",
         # Mixed build: GKI artifacts.
         "//vendor/nvidia/kernel:kernel_aarch64",
