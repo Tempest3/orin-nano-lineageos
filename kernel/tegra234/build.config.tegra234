@@ -1,0 +1,3 @@
+# orin-lineage: environment for the NVIDIA OOT modules (their Makefiles switch to Kleaf mode on these).
+export CONFIG_TEGRA_KLEAF_BUILD=y
+export CONFIG_TEGRA_OOT_MODULE=m

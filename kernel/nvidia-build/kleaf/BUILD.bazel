@@ -1,0 +1,14 @@
+# orin-lineage stand-in for NVIDIA's internal //nvidia-build/kleaf package, which the NVIDIA OOT
+# BUILD.bazel files (nvidia-oot, hwpm, nvgpu) reference but which is not public.
+package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "tegra_android",
+    actual = "//vendor/nvidia/tegra234:kernel_tegra234",
+)
+
+# NVIDIA: symlink to their Perforce root, listed in conftest_headers. Nothing needs it here.
+filegroup(
+    name = "p4root_symlink",
+    srcs = [],
+)

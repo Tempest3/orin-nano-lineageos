@@ -1,0 +1,12 @@
+# orin-lineage: targets that nvgpu/drivers/gpu/nvgpu/BUILD.bazel references (//nvgpu:...) but the repo root lacks.
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "nvsched.sources",
+    srcs = glob(["nvsched/**"]),
+)
+
+filegroup(
+    name = "nvgpu.headers",
+    srcs = glob(["include/**"]),
+)
