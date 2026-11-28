@@ -1,3 +1,5 @@
 # orin-lineage: environment for the NVIDIA OOT modules (their Makefiles switch to Kleaf mode on these).
 export CONFIG_TEGRA_KLEAF_BUILD=y
 export CONFIG_TEGRA_OOT_MODULE=m
+# NVIDIA's Android Common Kernel mode: -DCONFIG_TEGRA_SYSTEM_TYPE_ACK (Android code paths) + clang warning relaxations.
+export CONFIG_TEGRA_SYSTEM_TYPE_ACK=y
