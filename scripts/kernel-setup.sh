@@ -65,21 +65,58 @@ DROP = [
     ("drivers/i2c/busses/Makefile", "obj-m += i2c-nvvrs11.o", "drivers/i2c/busses/i2c-nvvrs11"),  # VRS11 regulator
     ("drivers/mfd/Makefile", "obj-m += max77851.o", "drivers/mfd/max77851"),
     ("drivers/mfd/Makefile", "obj-m += nvidia-vrs-pseq.o", "drivers/mfd/nvidia-vrs-pseq"),
-    ("drivers/misc/Makefile", "obj-m += nvsciipc/", "drivers/misc/nvsciipc/"),       # NvSci (NVIDIA mm stacks)
     ("drivers/net/can/Makefile", "obj-m += mttcan/", "drivers/net/can/mttcan/"),     # CAN
     ("drivers/tty/serial/Makefile", "obj-m += wch_35x/", "drivers/tty/serial/wch_35x/"),  # WCH PCIe serial cards
     # Wi-Fi: concord uses in-tree rtw88_8822ce for the dev kit's RTL8822CE (not in nvoot outs anyway).
     ("drivers/net/wireless/realtek/Makefile", "obj-m += rtl8822ce/", "drivers/net/wireless/realtek/rtl8822ce/"),
     ("drivers/net/wireless/realtek/Makefile", "obj-m += rtl8852ce/", "drivers/net/wireless/realtek/rtl8852ce/"),
+    # 6.18 API drift in drivers a tablet doesn't need: SHIELD TV remote (timer API), virtual webcam (v4l2_fh_add).
+    # MGBE/EQOS MAC of AGX/industrial modules; needs the separate nvethernetrm repo. Orin Nano kit = r8168.
+    ("drivers/net/ethernet/nvidia/Makefile", "obj-m += nvethernet/", "drivers/net/ethernet/nvidia/nvethernet/"),
+    # Automotive cpuidle driver + cpuidle debug tool: use symbols GKI doesn't export (cpuidle_register, ...).
+    ("drivers/cpuidle/Makefile", "obj-m += cpuidle-tegra-auto.o", "drivers/cpuidle/cpuidle-tegra-auto"),
+    ("drivers/cpuidle/Makefile", "obj-m += cpuidle-debugfs.o", "drivers/cpuidle/cpuidle-debugfs"),
+    # Use symbols GKI doesn't export, and aren't on the Orin Nano kit: emulated host1x (non-Tegra/safety),
+    # 2.5GbE r8125 (kit NIC = r8168), hypervisor vsock transport.
+    ("drivers/Makefile", "obj-m += gpu/host1x-emu/", "drivers/gpu/host1x-emu/"),
+    ("drivers/net/ethernet/realtek/Makefile", "obj-m += r8125/", "drivers/net/ethernet/realtek/r8125/"),
+    ("drivers/net/Makefile", "obj-m += nv_vsock_transport.o", "drivers/net/nv_vsock_transport"),
+    ("drivers/Makefile", "obj-m += nv-p2p/", "drivers/nv-p2p/"),               # GPUDirect RDMA (mmu_notifier_*)
+    ("drivers/pci/controller/Makefile", "obj-m += pcie-tegra-vf.o", "drivers/pci/controller/pcie-tegra-vf"),  # hypervisor
+    # T264 (Thor) PCIe RP/EP: not on T234.
+    ("drivers/pci/controller/Makefile", "obj-$(CONFIG_PCIE_TEGRA264) += pcie-tegra264.o", "drivers/pci/controller/pcie-tegra264"),
+    ("drivers/pci/controller/Makefile", "obj-$(CONFIG_PCIE_TEGRA264_EP) += pcie-tegra264-ep.o", "drivers/pci/controller/pcie-tegra264-ep"),
+    ("drivers/video/tegra/Makefile", "obj-m += host/nvdla/", "drivers/video/tegra/host/nvdla/"),   # DLA accelerator
+    ("drivers/watchdog/Makefile", "obj-m += watchdog-tegra-t18x.o", "drivers/watchdog/watchdog-tegra-t18x"),  # adjust_resource
+    # Camera CDI/ISC GPIO helpers (gpio_device_put not exported). CSI cameras: revisit.
+    ("drivers/media/platform/tegra/cdi/Makefile", "obj-m	+= cdi_gpio.o", "drivers/media/platform/tegra/cdi/cdi_gpio"),
+    ("drivers/media/platform/tegra/isc/Makefile", "obj-m	+= isc_gpio.o", "drivers/media/platform/tegra/isc/isc_gpio"),
+    ("drivers/media/platform/tegra/Makefile", "obj-m += cam_fsync/", "drivers/media/platform/tegra/cam_fsync/"),  # lcm_not_zero
+    (None, None, "drivers/bluetooth/realtek/btrtlusb"),   # skipped via NV_OOT_REALTEK_BTUSB_SKIP_BUILD (outs only)
+    # Not built on GKI (their Makefiles depend on options GKI lacks: I2C slave, PCI endpoint, ...): outs only.
+    (None, None, "drivers/i2c/busses/i2c-tegra-slave-byte"),
+    (None, None, "drivers/net/ethernet/microchip/lan743x"),
+    (None, None, "drivers/misc/nvscic2c-pcie/nvscic2c-pcie-ep"),
+    (None, None, "drivers/pci/endpoint/functions/pci-epf-dma-test"),
+    (None, None, "drivers/pci/endpoint/functions/pci-epf-tegra-vnet"),
+    ("drivers/hid/Makefile", "obj-m += hid-jarvis-remote.o", "drivers/hid/hid-jarvis-remote"),
+    ("drivers/media/platform/tegra/Makefile", "obj-m += v4l2loopback/", "drivers/media/platform/tegra/v4l2loopback/"),
 ]
 build = open(root + "/BUILD.bazel").read().split("\n")
 for mk, line, prefix in DROP:
-    p = "%s/%s" % (root, mk)
-    s = open(p).read().split("\n")
-    s = ["# %s  # orin-lineage: dropped" % l if l.strip() == line else l for l in s]
-    open(p, "w").write("\n".join(s))
+    if mk:
+        p = "%s/%s" % (root, mk)
+        s = open(p).read().split("\n")
+        s = ["# %s  # orin-lineage: dropped" % l if l.strip() == line else l for l in s]
+        open(p, "w").write("\n".join(s))
     build = [l for l in build if not l.strip().startswith('"%s' % prefix)]
 open(root + "/BUILD.bazel", "w").write("\n".join(build))
 print("dropped %d driver groups from nvidia-oot" % len(DROP))
 PY
+# Source fixes (patches/kernel/<tree>/*.patch), applied once (reverse-check makes this idempotent).
+for p in "$PROJ/orin-lineage/patches/kernel/nvidia-oot"/*.patch; do
+  [ -e "$p" ] || continue
+  if git -C "$K/ootm/nvidia-public" apply --reverse --check "$p" 2>/dev/null; then echo "already applied: ${p##*/}"
+  else git -C "$K/ootm/nvidia-public" apply "$p" && echo "applied: ${p##*/}"; fi
+done
 echo "kernel glue installed in $K"

@@ -3,3 +3,9 @@ export CONFIG_TEGRA_KLEAF_BUILD=y
 export CONFIG_TEGRA_OOT_MODULE=m
 # NVIDIA's Android Common Kernel mode: -DCONFIG_TEGRA_SYSTEM_TYPE_ACK (Android code paths) + clang warning relaxations.
 export CONFIG_TEGRA_SYSTEM_TYPE_ACK=y
+# GKI has BPMP built in (ARCH_TEGRA_234_SOC): build nvidia-oot's tegra_bpmp dummy, not the OOT copy (needs
+# of_platform_default_populate, not exported). Skip the OOT Realtek BT-USB (filp_open, usb_interrupt_msg); the
+# in-tree btrtl/btusb cover the kit's RTL8822CE. (Not the whole nvmainline profile: it also skips tegra_hv, which
+# other OOT modules link against.)
+export NV_OOT_TEGRA_BPMP_SKIP_BUILD=y
+export NV_OOT_REALTEK_BTUSB_SKIP_BUILD=y

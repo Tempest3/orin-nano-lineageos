@@ -1,0 +1,21 @@
+nvmap: MODULE_IMPORT_NS string form for android17-6.18 (ACK builds)
+
+Linux 6.13 made the namespace a string literal, and android17-6.18 exports close_fd under
+ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver. orin-lineage.
+---
+diff --git a/drivers/video/tegra/nvmap/nvmap_ioctl.c b/drivers/video/tegra/nvmap/nvmap_ioctl.c
+index 457bf42..b89e67a 100644
+--- a/drivers/video/tegra/nvmap/nvmap_ioctl.c
++++ b/drivers/video/tegra/nvmap/nvmap_ioctl.c
+@@ -44,7 +44,11 @@
+ #include <linux/nodemask.h>
+ 
+ #if defined(CONFIG_TEGRA_SYSTEM_TYPE_ACK)
++#if defined(NV_MODULE_IMPORT_NS_CALLS_STRINGIFY)
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
++#else /* Linux v6.13+: string literal; android17-6.18 exports close_fd as ANDROID_GKI_VFS_internal_... */
++MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#endif
+ #endif
+ 
+ #define SIZE_2MB 0x200000
