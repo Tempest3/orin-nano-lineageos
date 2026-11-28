@@ -45,8 +45,8 @@ def rd(path):
         return f.read()
 
 
-def pages(n):
-    return (n + PAGE - 1) // PAGE
+def pages(n, page=PAGE):
+    return (n + page - 1) // page
 
 
 def cstr(b):
@@ -75,17 +75,18 @@ def parse_vendor_boot(img):
     if img[:8] != b"VNDRBOOT":
         sys.exit("vendor_boot: bad magic")
     ver, page, _ka, _ra, vr_size = struct.unpack_from("<5I", img, 8)
-    if ver != 4 or page != PAGE:
-        sys.exit("vendor_boot: header v%d page %d, expected v4/%d" % (ver, page, PAGE))
+    # unlike boot v3+, vendor_boot keeps a page_size field (BOARD_KERNEL_PAGESIZE, default 2048): use it
+    if ver != 4 or page not in (2048, 4096, 16384):
+        sys.exit("vendor_boot: header v%d page %d, expected v4 with page 2048/4096/16384" % (ver, page))
     o = 28
     cmdline = cstr(img[o:o + 2048]); o += 2048
     o += 4 + 16  # tags_addr, name
     hdr_size, dtb_size = struct.unpack_from("<2I", img, o); o += 8 + 8
     tbl_size, _n, _es, bc_size = struct.unpack_from("<4I", img, o)
-    vr0 = pages(hdr_size) * PAGE
-    dtb0 = vr0 + pages(vr_size) * PAGE
-    tbl0 = dtb0 + pages(dtb_size) * PAGE
-    bc0 = tbl0 + pages(tbl_size) * PAGE
+    vr0 = pages(hdr_size, page) * page
+    dtb0 = vr0 + pages(vr_size, page) * page
+    tbl0 = dtb0 + pages(dtb_size, page) * page
+    bc0 = tbl0 + pages(tbl_size, page) * page
     return img[vr0:vr0 + vr_size], cmdline, img[bc0:bc0 + bc_size].decode()
 
 
