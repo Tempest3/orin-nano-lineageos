@@ -1,0 +1,16 @@
+makeguids: allocate one struct, not 1 byte (clang -Walloc-size error with LineageOS 24.0's clang r596125;
+the buffer is realloc'd to line * sizeof(struct guidname) before use, so behaviour is unchanged).
+
+diff --git a/src/makeguids.c b/src/makeguids.c
+index a15356b..3f000f2 100644
+--- a/src/makeguids.c
++++ b/src/makeguids.c
+@@ -135,7 +135,7 @@ main(int argc, char *argv[])
+ 	if (rc < 0)
+ 		err(1, "makeguids: could not read \"%s\"", argv[1]);
+ 
+-	struct guidname *outbuf = malloc(1);
++	struct guidname *outbuf = malloc(sizeof(struct guidname));
+ 	if (!outbuf)
+ 		err(1, "makeguids");
+ 

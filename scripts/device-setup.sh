@@ -6,3 +6,11 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 rsync -a --delete "$PROJ/orin-lineage/device/nvidia/orin_nano/" "$LOS/device/nvidia/orin_nano/"
 echo "installed $LOS/device/nvidia/orin_nano"
+# Source fixes for other Lineage projects (patches/lineage/<project path>/*.patch), applied once (reverse-check
+# makes this idempotent; `repo sync` would drop them, so rerun this script after syncing).
+for p in "$PROJ"/orin-lineage/patches/lineage/*/*/*.patch; do
+  [ -e "$p" ] || continue
+  d=${p%/*}; d="$LOS/${d#"$PROJ"/orin-lineage/patches/lineage/}"
+  if git -C "$d" apply --reverse --check "$p" 2>/dev/null; then echo "already applied: ${p#"$PROJ"/orin-lineage/patches/lineage/}"
+  else git -C "$d" apply "$p" && echo "applied: ${p#"$PROJ"/orin-lineage/patches/lineage/}"; fi
+done
