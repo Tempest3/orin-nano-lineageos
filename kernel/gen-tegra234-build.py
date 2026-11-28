@@ -9,11 +9,23 @@ import sys
 src = open(sys.argv[1]).read()
 
 
+# In-tree modules that nvidia-oot replaces with same-named modules. Android's flat module dirs hold only one.
+# They stay enabled: DRM_TEGRA's selects (DRM_BRIDGE_CONNECTOR etc.) are needed by the OOT tegra-drm, and
+# nvidia-oot's Makefiles gate most drivers on CONFIG_TEGRA_HOST1X. Built as module_implicit_outs (not in dist).
+IMPLICIT_INTREE = [
+    "drivers/gpu/drm/tegra/tegra-drm.ko",
+    "drivers/gpu/host1x/host1x.ko",
+    "drivers/media/cec/platform/tegra/tegra_cec.ko",
+    "drivers/spi/spi-tegra210-quad.ko",
+]
+
+
 def block(name):
     m = re.search(r"^%s = \[.*?^\]\n" % name, src, re.S | re.M)
     if not m:
         sys.exit("missing %s in %s" % (name, sys.argv[1]))
-    return m.group(0)
+    return "".join(l for l in m.group(0).splitlines(True)
+                   if l.strip().rstrip(",").strip('"') not in IMPLICIT_INTREE)
 
 
 HEADER = '''# SPDX-License-Identifier: GPL-2.0
@@ -54,6 +66,7 @@ kernel_build(
     make_goals = ["modules"],
     makefile = "//vendor/nvidia/kernel:Makefile",
     module_outs = _TEGRA_MODULES_LIST + _TEGRA_K618_MODULES_LIST,
+    module_implicit_outs = ''' + repr(IMPLICIT_INTREE).replace("'", '"') + ''',
     pre_defconfig_fragments = ["tegra234.fragment"],
     strip_modules = True,
 )
@@ -78,7 +91,7 @@ kernel_modules_install(
 pkg_files(
     name = "tegra234_dist_files",
     srcs = [
-        # not ":kernel_tegra234": its modules are also in tegra234_modules_install (duplicate dest); Image = GKI
+        ":kernel_tegra234",  # in-tree vendor modules (Image comes from the GKI kernel_aarch64)
         "//hardware/nvidia/t23x/nv-public:dtbs",
         ":tegra234_modules_install",
         # Mixed build: GKI artifacts.

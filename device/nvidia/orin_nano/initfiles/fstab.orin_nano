@@ -1,0 +1,18 @@
+# orin-lineage: concord's fstab without AVB (the stock L4T UEFI does no verified boot, there is no vbmeta).
+# by-name links come from the NVMe (androidboot.boot_devices=bus@0/14160000.pcie); NVMe GPT layout
+# (notes repo scripts/lineage/nvme-install.sh): esp kernel_a kernel-dtb_a recovery_a MSC metadata super userdata.
+#
+
+
+system                           /system             ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+system_ext                       /system_ext         ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+product                          /product            ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+vendor                           /vendor             ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+odm                              /odm                ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+system_dlkm                      /system_dlkm        ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+vendor_dlkm                      /vendor_dlkm        ext4      ro,barrier=1,discard                                                wait,slotselect,logical,first_stage_mount
+/dev/block/by-name/MSC           /misc               emmc      defaults                                                            defaults
+/dev/block/by-name/userdata      /data               ext4      noatime,nosuid,nodev,discard,data=ordered,barrier=0,noauto_da_alloc latemount,wait,check,formattable,quota
+/dev/block/by-name/metadata      /metadata           ext4      noatime,nosuid,nodev,discard                                        wait,check,formattable,first_stage_mount
+/devices/platform/tegra-xhci*    auto                vfat      defaults                                                            voldmanaged=usbdrive:auto,encryptable=userdata
+/devices/tegra-ehci*             auto                vfat      defaults                                                            voldmanaged=usbdrive:auto,encryptable=userdata
