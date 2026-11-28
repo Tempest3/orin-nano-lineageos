@@ -26,6 +26,10 @@ PAGE = 4096  # fixed page size of boot/vendor_boot v3+
 # ANDROID_BOOTARGS from hardware/nvidia/t23x/nv-public/include/platforms/dt-bindings/tegra234-android-bootargs.h
 BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglevel=4 loop.max_part=7 "
                 "firmware_class.path=/vendor/firmware")
+# Bring-up without a serial console: reboot 10 s after a kernel panic (instead of hanging) so the log survives in
+# RAM (ramoops_carveout in the L4T DTB, CONFIG_PSTORE_RAM=y) and the next boot (Ubuntu on the SD, BootNext was
+# used up) can read it from /sys/fs/pstore. A power cut loses it.
+DEBUG_CMDLINE = "panic=10"
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
@@ -120,7 +124,7 @@ def main():
         sys.exit("boot.img has a ramdisk (expected it in init_boot)")
     _k, generic_rd, _c = parse_boot(rd(os.path.join(po, "init_boot.img")))
     vendor_rd, vendor_cmd, vendor_bc = parse_vendor_boot(rd(os.path.join(po, "vendor_boot.img")))
-    cmdline = " ".join(x for x in (BASE_CMDLINE, vendor_cmd, boot_cmd) if x)
+    cmdline = " ".join(x for x in (BASE_CMDLINE, DEBUG_CMDLINE, vendor_cmd, boot_cmd) if x)
     if len(cmdline) >= 512:
         sys.exit("cmdline is %d bytes, v0 header holds 511: %s" % (len(cmdline), cmdline))
 
