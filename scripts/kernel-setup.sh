@@ -113,10 +113,26 @@ for mk, line, prefix in DROP:
 open(root + "/BUILD.bazel", "w").write("\n".join(build))
 print("dropped %d driver groups from nvidia-oot" % len(DROP))
 PY
+# nvgpu compiles against nvidia-oot headers (-I$(srctree.nvidia)/include, host1x, nvmap) that its BUILD
+# doesn't list as srcs (NVIDIA's internal tree presumably isn't sandboxed the same way): add the filegroups.
+python3 - "$K/nvgpu/drivers/gpu/nvgpu/BUILD.bazel" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+if "orin-lineage: nvidia-oot headers" not in s:
+    a = '        "//nvgpu:nvgpu.headers",\n'
+    assert a in s
+    s = s.replace(a, a + "".join('        "//ootm/nvidia-public:%s",  # orin-lineage: nvidia-oot headers\n' % g
+                                 for g in ("oot.includes", "host1x.includes", "nvmap.includes",
+                                           "virt.tegra.includes", "pci.includes")), 1)
+    open(p, "w").write(s); print("patched nvgpu BUILD.bazel (nvidia-oot headers)")
+PY
 # Source fixes (patches/kernel/<tree>/*.patch), applied once (reverse-check makes this idempotent).
-for p in "$PROJ/orin-lineage/patches/kernel/nvidia-oot"/*.patch; do
-  [ -e "$p" ] || continue
-  if git -C "$K/ootm/nvidia-public" apply --reverse --check "$p" 2>/dev/null; then echo "already applied: ${p##*/}"
-  else git -C "$K/ootm/nvidia-public" apply "$p" && echo "applied: ${p##*/}"; fi
+for tree in nvidia-oot:ootm/nvidia-public nvgpu:nvgpu; do
+  for p in "$PROJ/orin-lineage/patches/kernel/${tree%%:*}"/*.patch; do
+    [ -e "$p" ] || continue
+    d="$K/${tree#*:}"
+    if git -C "$d" apply --reverse --check "$p" 2>/dev/null; then echo "already applied: ${p##*/}"
+    else git -C "$d" apply "$p" && echo "applied: ${p##*/}"; fi
+  done
 done
 echo "kernel glue installed in $K"

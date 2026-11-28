@@ -1,0 +1,33 @@
+nvgpu: platform remove path must not be __exit
+
+platform_driver.remove (gk20a_remove_wrapper -> gk20a_remove) can run on sysfs unbind while the module stays
+loaded; GKI's modpost treats references into .exit.text as fatal section mismatches. orin-lineage.
+---
+diff --git a/drivers/gpu/nvgpu/os/linux/module.c b/drivers/gpu/nvgpu/os/linux/module.c
+index 8273f8c..cc6d21f 100644
+--- a/drivers/gpu/nvgpu/os/linux/module.c
++++ b/drivers/gpu/nvgpu/os/linux/module.c
+@@ -2276,7 +2276,7 @@ int nvgpu_remove(struct device *dev)
+ 	return err;
+ }
+ 
+-static int __exit gk20a_remove(struct platform_device *pdev)
++static int gk20a_remove(struct platform_device *pdev)
+ {
+ 	int err;
+ 	struct device *dev = &pdev->dev;
+@@ -2305,12 +2305,12 @@ static int __exit gk20a_remove(struct platform_device *pdev)
+ }
+ 
+ #if defined(NV_PLATFORM_DRIVER_STRUCT_REMOVE_RETURNS_VOID) /* Linux v6.11 */
+-static inline void __exit gk20a_remove_wrapper(struct platform_device *pdev)
++static inline void gk20a_remove_wrapper(struct platform_device *pdev)
+ {
+ 	gk20a_remove(pdev);
+ }
+ #else
+-static inline int __exit gk20a_remove_wrapper(struct platform_device *pdev)
++static inline int gk20a_remove_wrapper(struct platform_device *pdev)
+ {
+ 	return gk20a_remove(pdev);
+ }
