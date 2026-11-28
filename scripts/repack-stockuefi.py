@@ -29,7 +29,8 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 # Bring-up without a serial console: reboot 10 s after a kernel panic (instead of hanging) so the log survives in
 # RAM (ramoops_carveout in the L4T DTB, CONFIG_PSTORE_RAM=y) and the next boot (Ubuntu on the SD, BootNext was
 # used up) can read it from /sys/fs/pstore. A power cut loses it.
-DEBUG_CMDLINE = "panic=10"
+# printk.devkmsg=on: /dev/kmsg is rate-limited to 10 lines per 5 s, which dropped first-stage init's error (boot 1).
+DEBUG_CMDLINE = "panic=10 printk.devkmsg=on"
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
