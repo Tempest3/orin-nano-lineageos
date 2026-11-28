@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- orin-lineage: NVIDIA kernel sources for a self-assembled `tegra234` Kleaf platform target (concord's is not public).
+     Copied to $LOS/.repo/local_manifests/. Layout = LineageOS tegra-build's expectations (vendor/nvidia/*) +
+     NVIDIA's Kleaf BUILD files (//ootm/nvidia-public = nvidia-oot, //hwpm, nvgpu, nvdisplay). -->
+<manifest>
+  <!-- LineageOS GKI-based tegra kernel + its Kleaf package (galen uses it as vendor/nvidia/tegra) -->
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/kernel" remote="github" name="LineageOS/android_kernel_nvidia_kernel" revision="lineage-24.0_6.18" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/tegra" remote="github" name="LineageOS/android_kernel_nvidia_tegra-build" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/lineage-oot" remote="github" name="LineageOS/android_kernel_nvidia_lineage-oot" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t18x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t18x_lineage" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t19x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t19x_lineage" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t21x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_lineage" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/nx-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_nx" />
+  <!-- NVIDIA out-of-tree drivers (L4T rel-39) -->
+  <project path="kernel/platform/kernel-6.18/ootm/nvidia-public" remote="github" name="LineageOS/android_kernel_nvidia_nvidia-oot" />
+  <project path="kernel/platform/kernel-6.18/nvgpu" remote="github" name="LineageOS/android_kernel_nvidia_nvgpu" />
+  <project path="kernel/platform/kernel-6.18/hwpm" remote="github" name="LineageOS/android_kernel_nvidia_hwpm" />
+  <project path="kernel/platform/kernel-6.18/nvdisplay" remote="github" name="LineageOS/android_kernel_nvidia_display" />
+  <!-- T234 device trees incl. tegra234-p3768-0000+p3767-0005 (Orin Nano dev kit) -->
+  <project path="kernel/platform/kernel-6.18/hardware/nvidia/t23x/nv-public" remote="github" name="LineageOS/android_hardware_nvidia_t23x_nv-public" />
+</manifest>
