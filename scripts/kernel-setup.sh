@@ -3,6 +3,7 @@
 #   - vendor/nvidia/tegra234/        our platform package (BUILD generated from tegra-build)
 #   - nvidia-build/kleaf/            stand-in for NVIDIA's private package
 #   - nvgpu/BUILD.bazel              targets nvgpu's own BUILD references
+#   - nvdisplay/{BUILD.bazel,GNUmakefile}  Kleaf package for the open display driver (nvidia{,-modeset,-drm}.ko)
 #   - ootm/nvidia-public/scripts/conftest/kleaf-gen.mk + an include of it in the NVIDIA Kleaf Makefiles
 # Edits inside synced repos are marked "orin-lineage" and listed by `repo diff`.
 set -euo pipefail
@@ -15,6 +16,7 @@ cp "$O/tegra234/build.config.tegra234" "$O/tegra234/tegra234.fragment" "$K/vendo
 python3 "$O/gen-tegra234-build.py" "$K/vendor/nvidia/tegra/BUILD.bazel" "$K/vendor/nvidia/tegra234/BUILD.bazel"
 cp "$O/nvidia-build/kleaf/BUILD.bazel" "$K/nvidia-build/kleaf/BUILD.bazel"
 cp "$O/nvgpu-root/BUILD.bazel" "$K/nvgpu/BUILD.bazel"
+cp "$O/nvdisplay/BUILD.bazel" "$O/nvdisplay/GNUmakefile" "$K/nvdisplay/"   # nvdisplay Kleaf package
 cp "$O/conftest/kleaf-gen.mk" "$K/ootm/nvidia-public/scripts/conftest/kleaf-gen.mk"
 
 INC='ifeq ($(CONFIG_TEGRA_KLEAF_BUILD),y)
@@ -127,7 +129,7 @@ if "orin-lineage: nvidia-oot headers" not in s:
     open(p, "w").write(s); print("patched nvgpu BUILD.bazel (nvidia-oot headers)")
 PY
 # Source fixes (patches/kernel/<tree>/*.patch), applied once (reverse-check makes this idempotent).
-for tree in nvidia-oot:ootm/nvidia-public nvgpu:nvgpu; do
+for tree in nvidia-oot:ootm/nvidia-public nvgpu:nvgpu nvdisplay:nvdisplay; do
   for p in "$PROJ/orin-lineage/patches/kernel/${tree%%:*}"/*.patch; do
     [ -e "$p" ] || continue
     d="$K/${tree#*:}"

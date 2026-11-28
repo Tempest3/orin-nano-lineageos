@@ -1,0 +1,28 @@
+# orin-lineage: Kleaf package for NVIDIA's open display driver (nvdisplay = NVIDIA/open-gpu-kernel-modules,
+# Tegra display subset). Installed as nvdisplay/BUILD.bazel by scripts/kernel-setup.sh. Entry: GNUmakefile.
+load("//build/kernel/kleaf:kernel.bzl", "kernel_module")
+
+kernel_module(
+    name = "nvdisplay",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "**/_out/**",
+            "**/*.o_binary",
+        ],
+    ) + [
+        "//ootm/nvidia-public:oot.includes",
+        "//ootm/nvidia-public:host1x.includes",
+    ],
+    outs = [
+        "nvidia.ko",
+        "nvidia-modeset.ko",
+        "nvidia-drm.ko",
+    ],
+    kernel_build = "//nvidia-build/kleaf:tegra_android",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//ootm/nvidia-public:nvoot",
+    ],
+)

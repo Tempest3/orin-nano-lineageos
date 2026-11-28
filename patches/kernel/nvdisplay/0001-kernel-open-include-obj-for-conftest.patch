@@ -1,0 +1,20 @@
+kernel-open: find generated conftest headers with a separate module output dir
+
+conftest probes and driver sources include "conftest/*.h", generated under $(obj). With Android kbuild's
+MO= (used by Kleaf) $(obj) != $(src), and conftest.sh compiles from its own directory, so add the
+absolute $(obj). orin-lineage.
+---
+diff --git a/kernel-open/Kbuild b/kernel-open/Kbuild
+index 6029303..a392f72 100644
+--- a/kernel-open/Kbuild
++++ b/kernel-open/Kbuild
+@@ -77,6 +77,9 @@ $(foreach _module, $(NV_KERNEL_MODULES), \
+ 
+ ccflags-y += -I$(src)/common/inc
+ ccflags-y += -I$(src)
++# Generated conftest headers live in $(obj), which differs from $(src) with a separate module output dir (MO=).
++# Absolute: conftest.sh cd's into its own (source) directory before compiling, so a relative -I. misses them.
++ccflags-y += -I$(abspath $(obj))
+ ccflags-y += -Wall $(DEFINES) $(INCLUDES) -Wno-cast-qual -Wno-format-extra-args
+ ccflags-y += -D__KERNEL__ -DMODULE -DNVRM
+ ccflags-y += -DNV_VERSION_STRING=\"595.108\"
