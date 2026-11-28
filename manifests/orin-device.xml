@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- orin-lineage: extra repos for device/nvidia/orin_nano. Copied to $LOS/.repo/local_manifests/.
+     external/efivar: libefivar for hardware/nvidia/boot_control's nv_bootloader_payload_updater-efi (pulled in by
+     TARGET_BOOT_HAL=msc). Not in concord's lineage.dependencies; no lineage-24.0 branch yet (2026-11-28). -->
+<manifest>
+  <project path="external/efivar" remote="github" name="LineageOS/android_external_efivar" revision="lineage-23.2" />
+</manifest>
