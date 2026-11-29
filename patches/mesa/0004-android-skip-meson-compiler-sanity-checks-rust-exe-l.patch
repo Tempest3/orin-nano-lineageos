@@ -1,0 +1,35 @@
+From c201584ef2660885acedb64f1697908520160fff Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:09:20 -0500
+Subject: [PATCH 4/4] android: skip meson compiler sanity checks (rust exe link
+ has no sysroot in AOSP)
+
+---
+ android/mesa3d_cross.mk | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index c05054c5019..a0f56745831 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -29,6 +29,8 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # prebuilts/mesa-build-dep ones are Lineage's 26.2 build; their output must match the tree being built).
+ # AOSP's Android Rust std is built panic=abort → the target rustc must use it too (meson's sanity check fails otherwise).
+ # No ccache in c/cpp: meson gives rustc the C compiler's first word as its linker (ccache breaks that).
++# skip_sanity_check: meson's rust check links an executable; AOSP gives no sysroot/-L for that (-llog not found).
++# Mesa only builds target Rust staticlibs, linked by the C link line (m-lld-flags), so the check is not representative.
+ # MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+@@ -264,7 +266,7 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
+                              $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )'']\n" \
+ 		"c_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                          \
+ 		"cpp_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                        \
+-		"needs_exe_wrapper = true\n"                                                                                      \
++		"needs_exe_wrapper = true\n"		"skip_sanity_check = true\n"                                                                                      \
+ 		"bindgen_clang_arguments = ['--target=$(if $(filter arm,$(MESON_CPU_FAMILY)),armv7a-linux-androideabi,$(MESON_CPU_FAMILY)-linux-android)$(PLATFORM_SDK_VERSION)', '-nostdlibinc', \
+                              $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )]\n" \
+ 		"[binaries]\n"                                                                                                    \
+-- 
+2.56.1
+
