@@ -3,8 +3,16 @@
 #  1. OS-agnostic cores nv-kernel.o / nv-modeset-kernel.o, cross-built with the hermetic clang (they are not
 #     kbuild objects). Kleaf's command-line variables (CC=clang, O=, M=, ...) must not reach these makes.
 #  2. kbuild on kernel-open/ → nvidia.ko, nvidia-modeset.ko, nvidia-drm.ko (as kernel-open/Makefile would).
+# The cores must match the GKI kernel's control-flow hardening, or kernel/kbuild code calling INTO them through a
+# function pointer faults (boot 3: "CFI failure at nvkms_call_rm ... target: rm_kernel_rmapi_op ... [nvidia]",
+# rm_ops.op points into nv-kernel.o). Same flags as common/Makefile + arch/arm64/Makefile for this config:
+# CONFIG_CFI + CFI_ICALL_NORMALIZE_INTEGERS (kCFI type hashes), ARM64_BTI_KERNEL + PTR_AUTH_KERNEL (BTI landing
+# pads, PAC), SHADOW_CALL_STACK (utils/Makefiles already pass -ffixed-x18). No call-ops ftrace (no patchable
+# prefix), FUNCTION_ALIGNMENT_4B. utils.mk appends EXTRA_CFLAGS to the cores' CFLAGS.
+nvd_core_hardening := -fsanitize=kcfi -fsanitize-cfi-icall-experimental-normalize-integers \
+  -mbranch-protection=pac-ret+bti -fsanitize=shadow-call-stack
 nvd_core_vars := TARGET_ARCH=aarch64 CC="clang --target=aarch64-linux-gnu" CXX="clang++ --target=aarch64-linux-gnu" \
-  LD=ld.lld AR=llvm-ar OBJCOPY=llvm-objcopy HOST_CC=clang
+  LD=ld.lld AR=llvm-ar OBJCOPY=llvm-objcopy HOST_CC=clang EXTRA_CFLAGS="$(nvd_core_hardening)"
 nvd_core_make = env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES make -j$(shell nproc) $(nvd_core_vars) -C
 # CC with --target: kernel-open's conftest calls "$(CC)" with flags that lack kbuild's --target → probes compiled
 # for x86 all fail → wrong answers (mmap_sem, vm_fault_t, ...). Same compiler, so kbuild itself is unaffected.
