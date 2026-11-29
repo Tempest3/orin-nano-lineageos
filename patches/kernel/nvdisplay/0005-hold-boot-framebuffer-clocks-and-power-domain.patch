@@ -1,0 +1,82 @@
+nvidia: hold the UEFI boot framebuffer clocks + power domain during init (like simpledrm on L4T)
+
+When UEFI lit the display it adds /chosen/framebuffer (simple-framebuffer, DISP power domain, ~80 display clocks).
+On Ubuntu simpledrm binds it at ~4 s and keeps them enabled until nvidia-drm takes over after RmInitAdapter.
+GKI has no simpledrm, and DCE then times out on its first display register access (0x1380c01c) in RmInitAdapter.
+nvidia.hold_boot_fb=0 turns it off. orin-lineage.
+---
+diff --git a/kernel-open/nvidia/nv-platform.c b/kernel-open/nvidia/nv-platform.c
+index 961724b..3dcb223 100644
+--- a/kernel-open/nvidia/nv-platform.c
++++ b/kernel-open/nvidia/nv-platform.c
+@@ -1454,10 +1454,70 @@ static void nv_platform_device_display_remove(struct platform_device *plat_dev)
+ }
+ #endif
+ 
++/*
++ * orin-lineage: hold the UEFI boot framebuffer's clocks and power domain, as simpledrm does on L4T/Ubuntu.
++ * UEFI adds /chosen/framebuffer (simple-framebuffer, power-domains = DISP, ~80 display clocks) when it lit
++ * the display. On Ubuntu simpledrm binds it at ~4 s and keeps those clocks enabled (CCPLEX votes at BPMP) and
++ * the domain on until nvidia-drm takes over AFTER RmInitAdapter. GKI has no simpledrm: nobody holds them, and
++ * DCE's first display register access in RmInitAdapter times out (dce-fabric TIMEOUT_ERR at 0x1380c01c).
++ * nvidia.hold_boot_fb=0 disables this. Held for the module's lifetime.
++ */
++#include <linux/clk.h>
++#include <linux/pm_domain.h>
++static bool nv_hold_boot_fb = true;
++module_param_named(hold_boot_fb, nv_hold_boot_fb, bool, 0444);
++static struct clk **nv_boot_fb_clks;
++static int nv_boot_fb_nclks;
++
++static void nv_platform_hold_boot_fb(void)
++{
++    struct device_node *chosen, *np;
++    struct platform_device *fb_dev;
++    int i, n, held = 0, pd = -ENODEV;
++
++    if (!nv_hold_boot_fb || nv_boot_fb_clks != NULL)
++        return;
++    chosen = of_find_node_by_path("/chosen");
++    if (chosen == NULL)
++        return;
++    np = of_get_compatible_child(chosen, "simple-framebuffer");
++    of_node_put(chosen);
++    if (np == NULL)
++        return;
++    if (!of_device_is_available(np))
++        goto out;
++
++    n = of_count_phandle_with_args(np, "clocks", "#clock-cells");
++    if (n > 0)
++        nv_boot_fb_clks = kcalloc(n, sizeof(*nv_boot_fb_clks), GFP_KERNEL);
++    for (i = 0; nv_boot_fb_clks != NULL && i < n; i++) {
++        struct clk *clk = of_clk_get(np, i);
++        if (IS_ERR(clk))
++            continue;
++        if (clk_prepare_enable(clk) != 0) {
++            clk_put(clk);
++            continue;
++        }
++        nv_boot_fb_clks[nv_boot_fb_nclks++] = clk;
++        held++;
++    }
++
++    fb_dev = of_find_device_by_node(np);
++    if (fb_dev != NULL) {
++        pd = dev_pm_domain_attach(&fb_dev->dev, PD_FLAG_ATTACH_POWER_ON);
++        put_device(&fb_dev->dev);
++    }
++    pr_info("NVRM: hold_boot_fb: %pOF: %d/%d clocks enabled, power domain attach %d\n",
++              np, held, n, pd);
++out:
++    of_node_put(np);
++}
++
+ static int nv_platform_device_probe(struct platform_device *plat_dev)
+ {
+     int rc = 0;
+ 
++    nv_platform_hold_boot_fb();
+ #if NV_SUPPORTS_PLATFORM_DISPLAY_DEVICE
+     rc = nv_platform_device_display_probe(plat_dev);
+ #endif
