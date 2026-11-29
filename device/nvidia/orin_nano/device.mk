@@ -22,6 +22,29 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_SOONG_NAMESPACES += device/nvidia/orin_nano
 
+# Graphics: NVK on nvgpu + Zink, as in orin-waydroid (notes: docs/findings/waydroid.md, decisions 2026-11-29).
+# concord's stack (minigbm "nouveau" + Mesa gallium nouveau/tegra) needs the upstream nouveau kernel driver; we run
+# NVIDIA's nvgpu + nvidia-drm. Allocator: minigbm-upstream with Mesa's GBM (gbm_mesa) on the nvidia-drm render
+# node (card1 → renderD129; card0/renderD128 is the host1x "tegra" DRM). Set before the concord inherit: tegra.mk
+# only sets these with ?=.
+TARGET_GRAPHICS_ALLOCATOR_HAL := minigbm-upstream
+TARGET_MINIGBM_PLATFORM := gbm_mesa
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.vulkan=nouveau \
+    gralloc.gbm.device=/dev/dri/renderD129 \
+    debug.mesa.loader.driver.override=zink \
+    debug.mesa.nvk.on.nvgpu=1 \
+    debug.mesa.nvk.i.want.a.broken.vulkan.driver=1
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.vulkan.level-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml
+
+# adb without a screen to accept the RSA prompt: the build host's public key (~/.android/adbkey.pub).
+PRODUCT_ADB_KEYS := device/nvidia/orin_nano/security/adb_keys
+
 $(call inherit-product, device/nvidia/concord/device.mk)
 
 PRODUCT_CHARACTERISTICS := tablet

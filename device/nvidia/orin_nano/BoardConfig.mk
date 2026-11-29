@@ -18,5 +18,11 @@ BOOT_KERNEL_MODULES :=
 RECOVERY_KERNEL_MODULES :=
 include device/nvidia/orin_nano/modules.mk
 
+# Graphics: Mesa NVK (Vulkan "nouveau", with the nvgpu backend from MR 34914 + our patches) and Zink (GLES on
+# Vulkan) instead of concord's gallium nouveau + tegra. Mesa = our tree in external/mesa; its meson options live in
+# its android/ glue, not here, so tuning them later re-runs only kati, not the ~58 GB soong analysis.
+BOARD_MESA3D_GALLIUM_DRIVERS := zink
+BOARD_MESA3D_VULKAN_DRIVERS := nouveau
+
 TARGET_OTA_ASSERT_DEVICE := orin_nano,arvala
 TARGET_RECOVERY_FSTAB := device/nvidia/orin_nano/initfiles/fstab.orin_nano
