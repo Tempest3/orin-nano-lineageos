@@ -30,24 +30,19 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 # RAM (ramoops_carveout in the L4T DTB, CONFIG_PSTORE_RAM=y) and the next boot (Ubuntu on the SD, BootNext was
 # used up) can read it from /sys/fs/pstore. A power cut loses it.
 # printk.devkmsg=on: /dev/kmsg is rate-limited to 10 lines per 5 s, which dropped first-stage init's error (boot 1).
-# softlockup_panic=1: a CPU stuck in the kernel panics (→ reboot, log kept) instead of hanging (boot 6 hung).
-# pd_ignore_unused: keep power domains the firmware left on. The display's "disp" domain was switched off as unused
-# at 3 s; on L4T HDMI audio (3510000.hda, same domain) keeps it on, but on Android snd-hda-tegra binds only at
-# ~34 s, after nvidia's DCE read display registers (boot 5: dce-fabric TIMEOUT_ERR @0x1380c01c). Test, not the fix.
-# hung_task_panic (120 s in D state) + hardlockup_panic (perf NMI detector needs gicv3 pseudo-NMI): boot 8 hung
-# past the userspace reboot timer and the power cut lost its log.
-DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused hung_task_panic=1"
-                 " hardlockup_panic=1 nmi_watchdog=1 irqchip.gicv3_pseudo_nmi=1"
-                 # boot 10: keep firmware-enabled clocks (display) on, together with the sync unpowergate fix
-                 " clk_ignore_unused"
-                 # boot 11: RM info-level messages (clock/reset/DCE steps) + a big enough log buffer to keep them
+# Bring-up options (no serial console). History in notes/docs/findings/lineage-concord.md (boots 1-13); dropped
+# once ruled out: pd_ignore_unused, clk_ignore_unused, kvm-arm.mode=nvhe (no effect on the DCE timeout), the NMI
+# hard-lockup set (the userspace reboot timer works), the clk trace (all display clocks hardware-enabled).
+#   softlockup_panic/hung_task_panic: a hang still reboots with the log kept in ramoops.
+#   NVreg_ResmanDebugLevel=0 + log_buf_len: NVIDIA RM info messages, kept in the log.
+#   boot 14: kprobes on the BPMP reset ops (display resets: nvdisplay 16, dpaux0 8, dsi_core 3, mipi_cal 37) with a
+#   stack per event; orin_debug_dump copies /sys/kernel/tracing/trace to /metadata at ~25 s.
+DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 hung_task_panic=1"
                  " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M"
-                 # boot 12: GKI defaults to protected KVM (pKVM); L4T runs without it. Last kvm-arm.mode= wins.
-                 " kvm-arm.mode=nvhe"
-                 # boot 13: who turns the HDMI (sor0/sf0) clocks off before nvidia loads? Boot-time clk trace with a
-                 # stack per disable; orin_debug_dump copies /sys/kernel/tracing/trace to /metadata at ~25 s.
-                 " trace_event=clk:clk_disable,clk:clk_unprepare,clk:clk_set_parent trace_trigger=clk_disable.stacktrace"
-                 " trace_buf_size=16M")
+                 " kprobe_event=p:rst_module,tegra_bpmp_reset_module,id=%x1:u32;"
+                 "p:rst_assert,tegra_bpmp_reset_assert,id=%x1:u32;"
+                 "p:rst_deassert,tegra_bpmp_reset_deassert,id=%x1:u32"
+                 " trace_options=stacktrace trace_buf_size=16M")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
