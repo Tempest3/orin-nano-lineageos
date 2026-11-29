@@ -1,0 +1,849 @@
+DEBUG (bring-up only): log the source line of every NVKMS flip-validation failure
+
+Boot 25: drm_hwcomposer modeset -> SET_MODE head0 status 6 (INVALID_FLIP); the validators reasons are debug-only.
+Tags every return FALSE in nvkms-hw-flip.c and each INVALID_FLIP site in nvkms-modeset.c. Drop afterwards. orin-lineage.
+---
+diff --git a/src/nvidia-modeset/src/nvkms-hw-flip.c b/src/nvidia-modeset/src/nvkms-hw-flip.c
+index 8ce86fc..c3ffdc9 100644
+--- a/src/nvidia-modeset/src/nvkms-hw-flip.c
++++ b/src/nvidia-modeset/src/nvkms-hw-flip.c
+@@ -73,7 +73,7 @@ static NvBool AssignPreSyncptEvoHwState(
+         ret = nvkms_syncpt_op(NVKMS_SYNCPT_OP_FD_TO_ID_AND_THRESH,
+                               &params);
+         if (!ret) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         id = params.fd_to_id_and_thresh.id;
+         value = params.fd_to_id_and_thresh.thresh;
+@@ -82,7 +82,7 @@ static NvBool AssignPreSyncptEvoHwState(
+         value = pChannelSyncObjects->u.syncpts.pre.u.raw.value;
+     }
+     if (id >= NV_SYNCPT_GLOBAL_TABLE_LENGTH) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+     /*! Fill pre-syncpt related information in hardware state */
+     pFlipSyncObject->u.syncpts.preSyncpt = id;
+@@ -338,7 +338,7 @@ static NvBool ApplyBaseFlipOverrides(
+             // and program base channel for VRR at same time. This should be
+             // revisited as part of bug 1731279.
+             //
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         nvApplyVrrBaseFlipOverrides(pDevEvo->gpus[sd].pDispEvo, head,
+                                     pOld, pNew);
+@@ -392,7 +392,7 @@ static NvBool ValidateUsageBounds(
+              pGuaranteedUsage->layer[i].supportedSurfaceMemoryFormats) ||
+             !ValidateScalingUsageBounds(&pUsage->layer[i].scaling,
+                                         &pGuaranteedUsage->layer[i].scaling)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -434,7 +434,7 @@ static NvBool AssignUsageBounds(
+                                                  pLayerFlipState->hTaps,
+                                                  pLayerFlipState->vTaps,
+                                                  &pUsage->layer[i].scaling)) {
+-                    return FALSE;
++                    { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+                 }
+             }
+ 
+@@ -446,7 +446,7 @@ static NvBool AssignUsageBounds(
+                         pTargetScaling->maxVDownscaleFactor) ||
+                         (pLayerFlipState->maxDownscaleFactors.horizontal <
+                             pTargetScaling->maxHDownscaleFactor)) {
+-                    return FALSE;
++                    { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+                 }
+ 
+                 pTargetScaling->maxVDownscaleFactor =
+@@ -539,7 +539,7 @@ static NvBool FlipTimeStampValidForChannel(
+         const NvU64 validTimeStampMask =
+             NVBIT64(pChannel->caps.validTimeStampBits) - 1;
+         if ((timeStamp & ~validTimeStampMask) != 0) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+     return TRUE;
+@@ -557,7 +557,7 @@ static NvBool UpdateLayerFlipEvoHwStateHDRStaticMetadata(
+         if (pParams->layer[layer].hdr.enabled) {
+             // Don't allow enabling HDR on a layer that doesn't support ICtCp.
+             if (!pDevEvo->caps.layerCaps[layer].supportsICtCp) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+ 
+             pHwState->hdrStaticMetadata.val =
+@@ -589,7 +589,7 @@ static NvBool UpdateFlipLutHwState(
+      * surfaceHandle == 0, the request is invalid.
+      */
+     if (!pLUTCaps->supported) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pLUTSurfaceParams->surfaceHandle != 0) {
+@@ -602,7 +602,7 @@ static NvBool UpdateFlipLutHwState(
+ 
+         if (pFlipLutHwState->pLutSurfaceEvo == NULL) {
+             /* Invalid surface handle */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         pFlipLutHwState->offset = pLUTSurfaceParams->offset;
+         pFlipLutHwState->vssSegments = pLUTSurfaceParams->vssSegments;
+@@ -616,25 +616,25 @@ static NvBool UpdateFlipLutHwState(
+              * XXX: Also need surface format check?
+              * (NvKmsSurfaceMemoryFormatR16G16B16A16)
+              */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if ((pLUTCaps->vssSupport == NVKMS_LUT_VSS_NOT_SUPPORTED) &&
+             (pLUTSurfaceParams->vssSegments != 0)) {
+             /* Can't specify VSS entries if VSS is not supported. */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if ((pLUTCaps->vssSupport == NVKMS_LUT_VSS_REQUIRED) &&
+             (pLUTSurfaceParams->vssSegments == 0)) {
+             /* Must specify VSS entries if VSS is required. */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if ((pLUTSurfaceParams->lutEntries > pLUTCaps->lutEntries) ||
+             (pLUTSurfaceParams->vssSegments > pLUTCaps->vssSegments)) {
+             /* The number of LUT and VSS entries cannot exceed LUT caps. */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         requiredSize = pLUTSurfaceParams->lutEntries * NVKMS_LUT_CAPS_LUT_ENTRY_SIZE +
+@@ -642,7 +642,7 @@ static NvBool UpdateFlipLutHwState(
+ 
+         if (requiredSize > pFlipLutHwState->pLutSurfaceEvo->planes[0].rmObjectSizeInBytes) {
+             /* The surface isn't large enough to hold the described LUT. */
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         /*
+@@ -694,7 +694,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                                    TRUE /* isUsedByLayerChannel */,
+                                    pHwState->pSurfaceEvo);
+         if (!ret) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         /*
+@@ -703,7 +703,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+          */
+         if ((NVBIT(NvKmsRRParamsToCapBit(&pParams->layer[layer].surface.rrParams)) &
+              pDevEvo->caps.validLayerRRTransforms) == 0) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         pHwState->rrParams = pParams->layer[layer].surface.rrParams;
+ 
+@@ -712,14 +712,14 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+     /* Verify the timestamp is in the valid range for this channel. */
+     if (!FlipTimeStampValidForChannel(pChannel,
+                                       pParams->layer[layer].timeStamp)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+     pHwState->timeStamp = pParams->layer[layer].timeStamp;
+ 
+     if (pParams->layer[layer].syncObjects.specified) {
+         if (!pDevEvo->supportsSyncpts &&
+                 pParams->layer[layer].syncObjects.val.useSyncpt) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         nvkms_memset(&pFlipState->layer[layer].syncObject,
+@@ -731,7 +731,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                                             &pParams->layer[layer].syncObjects.val,
+                                             &pHwState->syncObject);
+             if (!ret) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+             pFlipState->dirty.layerSyncObjects[layer] = TRUE;
+ 
+@@ -740,13 +740,13 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                                              &pParams->layer[layer].syncObjects.val,
+                                              &pHwState->syncObject);
+             if (!ret) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         } else {
+             if (pParams->layer[layer].syncObjects.val.u.semaphores.acquire.surface.surfaceHandle != 0 ||
+                 pParams->layer[layer].syncObjects.val.u.semaphores.release.surface.surfaceHandle != 0) {
+                 if (pParams->layer[layer].skipPendingFlips) {
+-                    return FALSE;
++                    { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+                 }
+             }
+ 
+@@ -757,7 +757,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                                               &pParams->layer[layer].syncObjects.val,
+                                               &pHwState->syncObject);
+             if (!ret) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         }
+     }
+@@ -800,12 +800,12 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+ 
+         if ((pHwState->sizeIn.width != pSurfaceEvo->widthInPixels) ||
+             (pHwState->sizeIn.height != pSurfaceEvo->heightInPixels)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if ((pHwState->sizeOut.width != pSurfaceEvo->widthInPixels) ||
+             (pHwState->sizeOut.height != pSurfaceEvo->heightInPixels)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -830,7 +830,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+     } else if (pParams->layer[layer].outputPosition.specified &&
+                ((pParams->layer[layer].outputPosition.val.x != 0) ||
+                 (pParams->layer[layer].outputPosition.val.y != 0))) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pParams->layer[layer].compositionParams.specified) {
+@@ -841,7 +841,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+     if (!UpdateLayerFlipEvoHwStateHDRStaticMetadata(
+             pDevEvo, pParams, pFlipState,
+             pHwState, head, layer)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pParams->layer[layer].colorRange.specified) {
+@@ -862,7 +862,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+         // CSC00 is only available on layers that support ICtCp.
+         if (!pDevEvo->caps.layerCaps[layer].supportsICtCp &&
+             pHwState->csc00Override.enabled) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         pHwState->csc00Override.enabled =
+             pParams->layer[layer].csc00Override.enabled;
+@@ -874,7 +874,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+         // CSC01 is only available on layers that support ICtCp.
+         if (!pDevEvo->caps.layerCaps[layer].supportsICtCp &&
+             pHwState->csc01Override.enabled) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         pHwState->csc01Override.enabled =
+             pParams->layer[layer].csc01Override.enabled;
+@@ -886,7 +886,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+         // CSC10 is only available on layers that support ICtCp.
+         if (!pDevEvo->caps.layerCaps[layer].supportsICtCp &&
+             pHwState->csc10Override.enabled) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+         pHwState->csc10Override.enabled =
+             pParams->layer[layer].csc10Override.enabled;
+@@ -911,13 +911,13 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+             &pHwState->composition,
+             &pDevEvo->caps.layerCaps[layer].composition,
+             pHwState->pSurfaceEvo[NVKMS_LEFT])) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (!pDevEvo->hal->ComputeWindowScalingTaps(pDevEvo,
+                                                 pChannel,
+                                                 pHwState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pParams->layer[layer].completionNotifier.specified) {
+@@ -928,7 +928,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                     layer,
+                     &pFlipState->layer[layer].completionNotifier);
+         if (!ret) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -942,7 +942,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                         &pDevEvo->caps.layerCaps[layer].ilut,
+                         TRUE /*isUsedByLayerChannel*/);
+             if (!ret) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+             /* Cache that the hw state is from the new params. */
+             pFlipState->layer[layer].inputLut.fromOverride = TRUE;
+@@ -1003,7 +1003,7 @@ static NvBool UpdateLayerFlipEvoHwStateCommon(
+                         &pDevEvo->caps.layerCaps[layer].tmo,
+                         TRUE /*isUsedByLayerChannel*/);
+             if (!ret) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+             pFlipState->layer[layer].tmoLut.fromOverride = TRUE;
+         } else {
+@@ -1052,7 +1052,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+     if (!UpdateLayerFlipEvoHwStateCommon(pOpenDev, pDevEvo, sd, head,
+                                          NVKMS_MAIN_LAYER,
+                                          pParams, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pHwState->pSurfaceEvo[NVKMS_LEFT] &&
+@@ -1072,7 +1072,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+ 
+     if (pParams->layer[NVKMS_MAIN_LAYER].csc.specified) {
+         if (pParams->layer[NVKMS_MAIN_LAYER].csc.useMain) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         } else {
+             pHwState->cscMatrix = pParams->layer[NVKMS_MAIN_LAYER].csc.matrix;
+         }
+@@ -1081,7 +1081,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+     if (pParams->layer[NVKMS_MAIN_LAYER].surface.specified) {
+         if (pParams->layer[NVKMS_MAIN_LAYER].perEyeStereoFlip &&
+             !pChannel->caps.perEyeStereoFlips) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         pHwState->perEyeStereoFlip =
+@@ -1089,7 +1089,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+     }
+ 
+     if (pParams->layer[NVKMS_MAIN_LAYER].tearing && !pChannel->caps.tearingFlips) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     // EVO will throw an invalid argument exception if
+@@ -1098,7 +1098,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+     if (pParams->layer[NVKMS_MAIN_LAYER].minPresentInterval > NV_MAX_SWAP_INTERVAL ||
+         (pParams->layer[NVKMS_MAIN_LAYER].tearing &&
+          pParams->layer[NVKMS_MAIN_LAYER].minPresentInterval != 0)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     pHwState->tearing = pParams->layer[NVKMS_MAIN_LAYER].tearing;
+@@ -1116,7 +1116,7 @@ static NvBool UpdateMainLayerFlipEvoHwState(
+     if (!ApplyBaseFlipOverrides(pDevEvo,
+                                 sd, head, &pFlipState->layer[NVKMS_MAIN_LAYER],
+                                 allowVrr)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     pFlipState->skipLayerPendingFlips[NVKMS_MAIN_LAYER] =
+@@ -1136,7 +1136,7 @@ static NvBool UpdateCursorLayerFlipEvoHwState(
+     if (pParams->cursor.imageSpecified) {
+         if (!nvAssignCursorSurface(pOpenDev, pDevEvo, &pParams->cursor.image,
+                                    &pFlipState->cursor.pSurfaceEvo)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if (pFlipState->cursor.pSurfaceEvo != NULL) {
+@@ -1177,12 +1177,12 @@ static NvBool UpdateOverlayLayerFlipEvoHwState(
+ 
+     if (pParams->layer[layer].skipPendingFlips ||
+         pParams->layer[layer].perEyeStereoFlip) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (!UpdateLayerFlipEvoHwStateCommon(pOpenDev, pDevEvo, sd, head, layer,
+                                          pParams, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pParams->layer[layer].csc.specified) {
+@@ -1252,7 +1252,7 @@ NvBool nvUpdateFlipEvoHwState(
+ 
+     if (!UpdateCursorLayerFlipEvoHwState(pOpenDev, pDevEvo, pParams, pTimings,
+                                          mergeHeadSection, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pParams->tf.specified) {
+@@ -1277,14 +1277,14 @@ NvBool nvUpdateFlipEvoHwState(
+         if (layer == NVKMS_MAIN_LAYER) {
+             if (!UpdateMainLayerFlipEvoHwState(pOpenDev, pDevEvo, sd, head,
+                                                pParams, pFlipState, allowVrr)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+             continue;
+         }
+ 
+         if (!UpdateOverlayLayerFlipEvoHwState(pOpenDev, pDevEvo, sd, head,
+                                               layer, pParams, pFlipState)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -1301,7 +1301,7 @@ NvBool nvUpdateFlipEvoHwState(
+                                       &pFlipState->outputLut, &pParams->olut.lut,
+                                       &pDevEvo->caps.olut,
+                                       FALSE /*isUsedByLayerChannel*/)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+             pFlipState->outputLut.fromOverride = TRUE;
+         } else {
+@@ -1360,7 +1360,7 @@ NvBool nvUpdateFlipEvoHwState(
+     }
+ 
+     if (!AssignUsageBounds(pDevEvo, head, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     /*
+@@ -1410,23 +1410,23 @@ inline static NvBool ValidateFlipChannelEvoHwState(
+         /* Verify sizes are valid. */
+         if ((pState->sizeIn.width == 0) || (pState->sizeIn.height == 0) ||
+             (pState->sizeOut.width == 0) || (pState->sizeOut.height == 0)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         return TRUE;
+     }
+ 
+     if (pState->completionNotifier.surface.pSurfaceEvo != NULL) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (!pState->syncObject.usingSyncpt) {
+         if (pState->syncObject.u.semaphores.acquireSurface.pSurfaceEvo != NULL) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if (pState->syncObject.u.semaphores.releaseSurface.pSurfaceEvo != NULL) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -1442,7 +1442,7 @@ static NvBool ValidateSurfaceSize(
+ 
+     if ((pSurfaceEvo->widthInPixels > pDevEvo->caps.maxWidthInPixels) ||
+         (pSurfaceEvo->heightInPixels > pDevEvo->caps.maxHeight)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     FOR_ALL_VALID_PLANES(planeIndex, pSurfaceEvo) {
+@@ -1458,14 +1458,14 @@ static NvBool ValidateSurfaceSize(
+         }
+ 
+         if (planePitch > pDevEvo->caps.maxWidthInBytes) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+     if (!pDevEvo->hal->ValidateWindowFormat(pSurfaceEvo->format,
+                                             sourceFetchRect,
+                                             NULL)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     return TRUE;
+@@ -1480,12 +1480,12 @@ ValidateLayerLutHwState(const NVDevEvoRec *pDevEvo,
+ 
+     if (!pDevEvo->caps.layerCaps[layer].ilut.supported &&
+         (pHwState->inputLut.pLutSurfaceEvo != NULL)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (!pDevEvo->caps.layerCaps[layer].tmo.supported &&
+         (pHwState->tmoLut.pLutSurfaceEvo != NULL)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     /* Surface format validation is handled in UpdateFlipLutHwState */
+@@ -1507,12 +1507,12 @@ ValidateLayerLutHwState(const NVDevEvoRec *pDevEvo,
+              */
+             if ((pHwState->inputLut.pLutSurfaceEvo != NULL) ||
+                 (pHwState->tf != NVKMS_INPUT_TF_LINEAR)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         } else if (surfaceFormat == NvKmsSurfaceMemoryFormatI8) {
+             /* If the layer's surface format is I8, the ILUT must be enabled. */
+             if (pHwState->inputLut.pLutSurfaceEvo == NULL) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         }
+     }
+@@ -1526,7 +1526,7 @@ ValidateHeadLutHwState(const NVDevEvoRec *pDevEvo,
+ {
+     if (!pDevEvo->caps.olut.supported &&
+         (pFlipState->outputLut.pLutSurfaceEvo != NULL)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     return TRUE;
+@@ -1551,7 +1551,7 @@ ValidateMainFlipChannelEvoHwState(const NVDevEvoRec *pDevEvo,
+     struct NvKmsRect sourceFetchRect = {0};
+ 
+     if (!ValidateFlipChannelEvoHwState(pHwState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     for (eye = 0; eye < NVKMS_MAX_EYES; eye++) {
+@@ -1567,14 +1567,14 @@ ValidateMainFlipChannelEvoHwState(const NVDevEvoRec *pDevEvo,
+                    pFirstSurfaceEvo->widthInPixels ||
+                    pSurfaceEvo->heightInPixels !=
+                    pFirstSurfaceEvo->heightInPixels) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         sourceFetchRect.width = pHwState->sizeIn.width;
+         sourceFetchRect.height = pHwState->sizeIn.height;
+ 
+         if (!ValidateSurfaceSize(pDevEvo, pSurfaceEvo, &sourceFetchRect)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         /* The use of A_plus_B_greater_than_C_U16 is only valid if these
+@@ -1595,13 +1595,13 @@ ValidateMainFlipChannelEvoHwState(const NVDevEvoRec *pDevEvo,
+             if (A_plus_B_greater_than_C_U16(viewPortPointIn.x,
+                                             pTimings->viewPort.in.width,
+                                             pSurfaceEvo->widthInPixels)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+ 
+             if (A_plus_B_greater_than_C_U16(viewPortPointIn.y,
+                                             pTimings->viewPort.in.height,
+                                             pSurfaceEvo->heightInPixels)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         }
+     }
+@@ -1625,7 +1625,7 @@ ValidateOverlayFlipChannelEvoHwState(const NVDevEvoRec *pDevEvo,
+     struct NvKmsRect sourceFetchRect = {0};
+ 
+     if (!ValidateFlipChannelEvoHwState(pHwState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (pSurfaceEvo == NULL) {
+@@ -1636,13 +1636,13 @@ ValidateOverlayFlipChannelEvoHwState(const NVDevEvoRec *pDevEvo,
+     sourceFetchRect.height = pHwState->sizeIn.height;
+ 
+     if (!ValidateSurfaceSize(pDevEvo, pSurfaceEvo, &sourceFetchRect)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     /* Validate input size against surface size. */
+     if (pHwState->sizeIn.width > pSurfaceEvo->widthInPixels ||
+         pHwState->sizeIn.height > pSurfaceEvo->heightInPixels) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     return TRUE;
+@@ -1673,7 +1673,7 @@ ValidateHDR(const NVDevEvoRec *pDevEvo,
+              * CSC11 in this case.
+              */
+             if (!nvIsCscMatrixIdentity(&pFlipState->layer[layer].cscMatrix)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+ 
+             // Already checked in UpdateLayerFlipEvoHwStateHDRStaticMetadata()
+@@ -1686,14 +1686,14 @@ ValidateHDR(const NVDevEvoRec *pDevEvo,
+     if (pFlipState->tf == NVKMS_OUTPUT_TF_PQ) {
+         // At least one layer must support HDR.
+         if (layerSupportedCount == 0) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         // If HDR metadata is not overridden for the head...
+         if (!pFlipState->hdrInfoFrame.enabled) {
+             // At least one layer must have static metadata.
+             if (layerStaticMetadataCount == 0) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         }
+     }
+@@ -1701,7 +1701,7 @@ ValidateHDR(const NVDevEvoRec *pDevEvo,
+     // Only one layer can specify HDR static metadata.
+     // XXX HDR TODO: Support multiple layers with HDR static metadata
+     if (layerStaticMetadataCount > 1) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     return TRUE;
+@@ -1724,7 +1724,7 @@ ValidateColorspace(const NVDevEvoRec *pDevEvo,
+                 nvKmsGetSurfaceMemoryFormatInfo(pSurfaceEvo->format);
+ 
+         if (pFormatInfo == NULL) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         // FP16 is only for use with scRGB.
+@@ -1734,7 +1734,7 @@ ValidateColorspace(const NVDevEvoRec *pDevEvo,
+               NvKmsSurfaceMemoryFormatRF16GF16BF16AF16) ||
+              (pSurfaceEvo->format ==
+               NvKmsSurfaceMemoryFormatRF16GF16BF16XF16))) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         // scRGB is only compatible with FP16.
+@@ -1744,7 +1744,7 @@ ValidateColorspace(const NVDevEvoRec *pDevEvo,
+                NvKmsSurfaceMemoryFormatRF16GF16BF16AF16) ||
+               (pSurfaceEvo->format ==
+                NvKmsSurfaceMemoryFormatRF16GF16BF16XF16))) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -1769,7 +1769,7 @@ static NvU32 ValidateCompositionDepth(const NVFlipEvoHwState *pFlipState,
+         if ((tmpLayer != layer) &&
+                 (pFlipState->layer[tmpLayer].composition.depth ==
+                      pFlipState->layer[layer].composition.depth)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -1777,7 +1777,7 @@ static NvU32 ValidateCompositionDepth(const NVFlipEvoHwState *pFlipState,
+     if (pFlipState->layer[NVKMS_MAIN_LAYER].pSurfaceEvo[NVKMS_LEFT] != NULL) {
+         if (pFlipState->layer[NVKMS_MAIN_LAYER].composition.depth <
+                 pFlipState->layer[layer].composition.depth) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -1797,7 +1797,7 @@ NvBool nvValidateFlipEvoHwState(
+ 
+     for (layer = 0; layer < pDevEvo->head[head].numLayers; layer++) {
+         if (!ValidateCompositionDepth(pFlipState, layer)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if (layer == NVKMS_MAIN_LAYER) {
+@@ -1805,7 +1805,7 @@ NvBool nvValidateFlipEvoHwState(
+                                                    &pFlipState->layer[layer],
+                                                    pTimings,
+                                                    pFlipState->viewPortPointIn)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         } else {
+             const NVFlipChannelEvoHwState *pMainLayerState =
+@@ -1817,7 +1817,7 @@ NvBool nvValidateFlipEvoHwState(
+              */
+             if ((pMainLayerState->pSurfaceEvo[NVKMS_LEFT] == NULL) &&
+                 (pFlipState->layer[layer].pSurfaceEvo[NVKMS_LEFT] != NULL)) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+ 
+             if (!pFlipState->dirty.layer[layer]) {
+@@ -1826,25 +1826,25 @@ NvBool nvValidateFlipEvoHwState(
+ 
+             if (!ValidateOverlayFlipChannelEvoHwState(pDevEvo,
+                                                       &pFlipState->layer[layer])) {
+-                return FALSE;
++                { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+             }
+         }
+ 
+         if (!ValidateLayerLutHwState(pDevEvo, pFlipState, layer)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         if (!ValidateColorspace(pDevEvo,pFlipState, layer)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+     if (!ValidateHDR(pDevEvo, head, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     if (!ValidateHeadLutHwState(pDevEvo, pFlipState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     /* XXX NVKMS TODO: validate cursor x,y against current viewport in? */
+@@ -2354,7 +2354,7 @@ NvBool UsageBoundsEqual(
+ 
+     for (layer = 0; layer < ARRAY_LEN(a->layer); layer++) {
+         if (!nvEvoLayerUsageBoundsEqual(a, b, layer)) {
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+     }
+ 
+@@ -2379,14 +2379,14 @@ NvBool nvAllocatePreFlipBandwidth(NVDevEvoPtr pDevEvo,
+     timingsParams =
+         nvCalloc(NVKMS_MAX_HEADS_PER_DISP, sizeof(*timingsParams));
+     if (timingsParams == NULL) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     currentAndNew =
+         nvCalloc(NVKMS_MAX_HEADS_PER_DISP, sizeof(*currentAndNew));
+     if (currentAndNew == NULL) {
+         nvFree(timingsParams);
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     guaranteedAndCurrent =
+@@ -2394,7 +2394,7 @@ NvBool nvAllocatePreFlipBandwidth(NVDevEvoPtr pDevEvo,
+     if (guaranteedAndCurrent == NULL) {
+         nvFree(timingsParams);
+         nvFree(currentAndNew);
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     pDispEvo = pDevEvo->pDispEvo[0];
+@@ -3005,7 +3005,7 @@ static NvBool AllocPreSyncpt(NVDevEvoRec *pDevEvo,
+                                        &surfaceDesc,
+                                        &pDevEvo->preSyncptTable[id])) {
+             nvAssert(!"Failed to register pre-syncpt");
+-            return FALSE;
++            { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+         }
+ 
+         /*! Fill the Entry in Global Table */
+@@ -3087,7 +3087,7 @@ NvBool nvPrepareToDoPreFlip(NVDevEvoRec *pDevEvo,
+                             struct NvKmsFlipWorkArea *pWorkArea)
+ {
+     if (!RegisterPreSyncpt(pDevEvo, pWorkArea)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     PrepareToDoPreFlipIMP(pDevEvo, pWorkArea);
+@@ -3111,14 +3111,14 @@ NvBool nvAssignNVFlipEvoHwState(NVDevEvoRec *pDevEvo,
+                                 &pHeadState->timings,
+                                 pHeadState->mergeHeadSection, pFlipHwState,
+                                 allowVrr)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     nvOverrideScalingUsageBounds(pDevEvo, head, pFlipHwState, pPossibleUsage);
+ 
+     if (!nvValidateFlipEvoHwState(pDevEvo, head, &pHeadState->timings,
+                                   pFlipHwState)) {
+-        return FALSE;
++        { nvEvoLog(EVO_LOG_INFO, "orin-dbg: hw-flip FALSE at line %d", __LINE__); return FALSE; }
+     }
+ 
+     return TRUE;
+diff --git a/src/nvidia-modeset/src/nvkms-modeset.c b/src/nvidia-modeset/src/nvkms-modeset.c
+index fd0bcd4..20401b3 100644
+--- a/src/nvidia-modeset/src/nvkms-modeset.c
++++ b/src/nvidia-modeset/src/nvkms-modeset.c
+@@ -1160,7 +1160,7 @@ AssignProposedModeSetHwState(NVDevEvoRec *pDevEvo,
+                     if (pDevEvo->numSubDevices > 1) {
+                         ret = FALSE;
+                         pReply->disp[sd].head[apiHead].status =
+-                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP;
++                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP; nvEvoLog(EVO_LOG_INFO, "orin-dbg: modeset INVALID_FLIP at line %d", __LINE__);
+                         continue;
+                     }
+ 
+@@ -1169,7 +1169,7 @@ AssignProposedModeSetHwState(NVDevEvoRec *pDevEvo,
+                             NV_KMS_DPY_ATTRIBUTE_CURRENT_COLOR_SPACE_RGB) {
+                         ret = FALSE;
+                         pReply->disp[sd].head[apiHead].status =
+-                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP;
++                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP; nvEvoLog(EVO_LOG_INFO, "orin-dbg: modeset INVALID_FLIP at line %d", __LINE__);
+                         continue;
+                     }
+                 }
+@@ -1207,7 +1207,7 @@ AssignProposedModeSetHwState(NVDevEvoRec *pDevEvo,
+                     if (!nvDpyIsHDRCapable(pDpyEvo)) {
+                         ret = FALSE;
+                         pReply->disp[sd].head[apiHead].status =
+-                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP;
++                            NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP; nvEvoLog(EVO_LOG_INFO, "orin-dbg: modeset INVALID_FLIP at line %d", __LINE__);
+                         break;
+                     }
+                 }
+@@ -1294,7 +1294,7 @@ AssignProposedModeSetHwState(NVDevEvoRec *pDevEvo,
+                         &pProposed->sd[sd].head[head].flip,
+                         pProposedHead,
+                         pRequest->commit)) {
+-                    status = NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP;
++                    status = NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP; nvEvoLog(EVO_LOG_INFO, "orin-dbg: modeset INVALID_FLIP at line %d", __LINE__);
+                     break;
+                 }
+             }
+@@ -2155,7 +2155,7 @@ ValidateProposedFlipHwStateOneSubDev(
+                                           &pProposedDisp->head[head].timings,
+                                           &pProposedSd->head[head].flip)) {
+                 pReplyDisp->head[apiHead].status =
+-                    NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP;
++                    NVKMS_SET_MODE_ONE_HEAD_STATUS_INVALID_FLIP; nvEvoLog(EVO_LOG_INFO, "orin-dbg: modeset INVALID_FLIP at line %d", __LINE__);
+                 return FALSE;
+             }
+         }
