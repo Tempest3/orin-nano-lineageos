@@ -29,10 +29,13 @@ PRODUCT_SOONG_NAMESPACES += device/nvidia/orin_nano
 # only sets these with ?=.
 TARGET_GRAPHICS_ALLOCATOR_HAL := minigbm-upstream
 TARGET_MINIGBM_PLATFORM := gbm_mesa
+# Plain /vendor/bin/hw service, not the APEX: the APEX namespace only searches its own lib64 and only links the
+# LLNDK libs in its manifest, so NVK (vulkan.nouveau.so → libz, libhardware, libui…) cannot load there and every
+# allocation fails (boot 27: SF "output buffer not gpu writeable" loop). LD_LIBRARY_PATH is ignored for it.
+TARGET_MINIGBM_UPSTREAM_INSIDE_APEX := false
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.vulkan=nouveau \
-    gralloc.gbm.device=/dev/dri/renderD129 \
     debug.mesa.loader.driver.override=zink \
     debug.mesa.nvk.on.nvgpu=1 \
     debug.mesa.nvk.i.want.a.broken.vulkan.driver=1
