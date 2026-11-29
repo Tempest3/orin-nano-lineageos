@@ -1,8 +1,8 @@
 From 62de6abcc5cdaca81da727a4fc700c9395ab9235 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:22:33 -0500
-Subject: [PATCH 7/9] android: bindgen gets AOSP clang's -resource-dir (builtin
- headers)
+Subject: [PATCH 07/10] android: bindgen gets AOSP clang's -resource-dir
+ (builtin headers)
 
 ---
  android/mesa3d_cross.mk | 4 +++-

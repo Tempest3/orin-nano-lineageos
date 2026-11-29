@@ -1,0 +1,34 @@
+From 595ecf96147e66129b32ab84366700caadea33b5 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:39:23 -0500
+Subject: [PATCH 10/10] android: bindgen without AOSP's Vulkan include dirs
+ (Mesa's newer headers)
+
+---
+ android/mesa3d_cross.mk | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index e1c9fb9db18..e004bf95b01 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -33,6 +33,7 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # Mesa only builds target Rust staticlibs, linked by the C link line (m-lld-flags), so the check is not representative.
+ # -L$(MESON_GEN_DIR)/libs (symlinks lib<x>.so → AOSP's lib<x>.vendor.so): meson's find_library('c++') (C++ stdlib
+ # for links that mix Rust and C++) needs -lc++ to resolve; AOSP passes the .so files by full path only.
++# bindgen: no AOSP Vulkan include dirs (older headers would shadow Mesa's include/vulkan: unknown PFN_vk* types).
+ # MESA3D_NATIVE_TOOLS = native build of this tree INSIDE the Ubuntu build container (orin-lineage mesa-setup.sh);
+ # the build runs commands as "nobody" in a sandbox, so host tools (Fedora libLLVM) or host-exec do not work. Rust/bindgen: AOSP prebuilts.
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native-ubuntu/bin)
+@@ -280,7 +281,7 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
+ 		"cpp_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                        \
+ 		"needs_exe_wrapper = true\n"		"skip_sanity_check = true\n"                                                                                      \
+ 		"bindgen_clang_arguments = ['--target=$(if $(filter arm,$(MESON_CPU_FAMILY)),armv7a-linux-androideabi,$(MESON_CPU_FAMILY)-linux-android)$(PLATFORM_SDK_VERSION)', '-nostdlibinc', '-resource-dir', '$(MESA3D_CLANG_RESOURCE_DIR)', \
+-                             $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )]\n" \
++                             $(foreach inc,$(filter-out %/vulkan-headers/include %/vulkan/include,$(nospace-includes)),'$(call abs-include,$(inc))', )]\n" \
+ 		"[binaries]\n"                                                                                                    \
+ 		"ar = '$(AOSP_ABSOLUTE_PATH)/$($($(M_TARGET_PREFIX))TARGET_AR)'\n"                                                \
+ 		"c = [$(foreach arg,$(filter-out %ccache,$(PRIVATE_CC)),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"           \
+-- 
+2.56.1
+
