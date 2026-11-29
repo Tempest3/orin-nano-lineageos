@@ -45,4 +45,8 @@ if [ ! -x "$PROJ/tools/bindgen/bin/bindgen" ]; then
   T=$PROJ/tools
   distrobox enter lineage-build -- bash -c "export RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo PATH=$T/cargo/bin:\$PATH; cargo install --locked --root $T/bindgen bindgen-cli@0.72.1"
 fi
+if [ ! -x "$PROJ/tools/bindgen/bin/cbindgen" ]; then   # NVK's nil (cbindgen 0.29.4 = what Fedora ships)
+  T=$PROJ/tools
+  distrobox enter lineage-build -- bash -c "export RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo PATH=$T/cargo/bin:\$PATH; cargo install --locked --root $T/bindgen cbindgen@0.29.4"
+fi
 echo "external/mesa: $(cat "$DST/VERSION"), $(git -C "$DST" log --oneline -1 | cut -c1-70)"
