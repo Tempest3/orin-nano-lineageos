@@ -1,0 +1,34 @@
+From c807c1c38625aa5bf6038c6c72c3721ec592d93f Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:16:12 -0500
+Subject: [PATCH 6/6] android: -L for the AOSP shared libs (meson finds libc++
+ for Rust+C++ links)
+
+---
+ android/mesa3d_cross.mk | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index 2e08d056108..8453ea0236e 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -31,6 +31,8 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # No ccache in c/cpp: meson gives rustc the C compiler's first word as its linker (ccache breaks that).
+ # skip_sanity_check: meson's rust check links an executable; AOSP gives no sysroot/-L for that (-llog not found).
+ # Mesa only builds target Rust staticlibs, linked by the C link line (m-lld-flags), so the check is not representative.
++# -L<dirs of the shared libs>: meson's find_library('c++') (C++ stdlib for links that mix Rust and C++) needs
++# a search path; AOSP passes the .so files by full path only.
+ # MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+@@ -190,6 +192,7 @@ define m-lld-flags
+   $(PRIVATE_TARGET_GLOBAL_LDFLAGS) \
+   $(PRIVATE_LDFLAGS) \
+   $(PRIVATE_ALL_SHARED_LIBRARIES) \
++  $(addprefix -L,$(sort $(dir $(PRIVATE_ALL_SHARED_LIBRARIES)))) \
+   $(PRIVATE_TARGET_CRTEND_SO_O) \
+   $(PRIVATE_LDLIBS)
+ endef
+-- 
+2.56.1
+

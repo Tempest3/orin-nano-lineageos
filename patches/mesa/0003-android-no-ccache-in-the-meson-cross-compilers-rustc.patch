@@ -1,7 +1,7 @@
 From 728b9ec569c44a5ab3690a8ea5a54d30fa149c66 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:07:35 -0500
-Subject: [PATCH 3/5] android: no ccache in the meson cross compilers (rustc
+Subject: [PATCH 3/6] android: no ccache in the meson cross compilers (rustc
  uses c[0] as linker)
 
 ---
