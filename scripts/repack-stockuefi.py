@@ -54,6 +54,9 @@ BOOTCONFIG = {
     "androidboot.slot_suffix": "_a",
     "androidboot.verifiedbootstate": "orange",   # no verified boot with the stock firmware (unlocked device)
     "androidboot.vbmeta.device_state": "unlocked",
+    # bring-up: seconds until the debug service (concord rc patch 0002) dumps state and reboots. 180 while the
+    # failure being debugged is in the first minute; raise it to look at later boot stages.
+    "androidboot.orin_dbg_reboot": "180",
 }
 
 
