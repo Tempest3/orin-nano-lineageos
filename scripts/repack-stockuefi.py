@@ -41,7 +41,9 @@ DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused
                  # boot 10: keep firmware-enabled clocks (display) on, together with the sync unpowergate fix
                  " clk_ignore_unused"
                  # boot 11: RM info-level messages (clock/reset/DCE steps) + a big enough log buffer to keep them
-                 " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M")
+                 " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M"
+                 # boot 12: GKI defaults to protected KVM (pKVM); L4T runs without it. Last kvm-arm.mode= wins.
+                 " kvm-arm.mode=nvhe")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.

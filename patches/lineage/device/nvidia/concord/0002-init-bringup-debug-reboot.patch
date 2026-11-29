@@ -5,8 +5,8 @@ is under timeout; the reboot timer doesn't depend on the dump loop. Shell $ esca
 service never started: init refused '$i' as deprecated property syntax).
 
 --- a/initfiles/init.concord.rc	2026-11-28 21:21:19.207489360 -0500
-+++ b/initfiles/init.concord.rc	2026-11-28 22:24:43.097688564 -0500
-@@ -27,3 +27,32 @@
++++ b/initfiles/init.concord.rc	2026-11-28 22:58:34.415775067 -0500
+@@ -27,3 +27,45 @@
      write /dev/cpuset/background/cpus 0-7
      write /dev/cpuset/system-background/cpus 0-7
      write /dev/cpuset/top-app/cpus 0-7
@@ -19,7 +19,7 @@ service never started: init refused '$i' as deprecated property syntax).
 +# orin_debug_reboot: separate timer. After 600 s: properties, full logcat to /metadata/orin_logcat.txt (+ tail to
 +#   kmsg), then sysrq reboot;
 +#   the kernel log survives the warm reboot in ramoops (/sys/fs/pstore on Ubuntu).
-+service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $$f; sleep 10; timeout 20 dmesg > /metadata/orin_dmesg_early.txt 2>&1; sync; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do { echo orin_dbg t=$$i emc=$$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; timeout 5 grep -iE 'dce|display' /proc/interrupts | sed 's/^/orin_dbg irq: /'; timeout 5 grep -A3 '^disp ' /sys/kernel/debug/pm_genpd/pm_genpd_summary | sed 's/^/orin_dbg genpd: /'; } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $$f; sync; sleep 50; done"
++service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $$f; sleep 10; timeout 20 dmesg > /metadata/orin_dmesg_early.txt 2>&1; sync; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do { echo orin_dbg t=$$i emc=$$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; timeout 5 grep -iE 'dce|display' /proc/interrupts | sed 's/^/orin_dbg irq: /'; timeout 5 grep -A3 '^disp ' /sys/kernel/debug/pm_genpd/pm_genpd_summary | sed 's/^/orin_dbg genpd: /'; echo orin_dbg clk: $$(for c in disp hub nvdisplay_p0 nvdisplay_p1 nvdisplay_p0_ref fuse dsi_core sppll0_vco sppll0_clkouta vpll0 vpll1 rg0 rg1 rg0_m rg1_m disppll disphubpll pre_sor0 pre_sor1 sor0 sor1 sor0_m sor_pad_input sf0 dp_link_ref osc maud aza_2xbit aza_bit dce_cpu nafll_dce; do printf '%s=%s ' $$c $$(timeout 2 cat /sys/kernel/debug/bpmp/debug/clk/$$c/state 2>&1); done); } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $$f; sync; sleep 50; done"
 +    user root
 +    group root log
 +    seclabel u:r:su:s0
@@ -32,6 +32,19 @@ service never started: init refused '$i' as deprecated property syntax).
 +    seclabel u:r:su:s0
 +    oneshot
 +    disabled
++
++# orin_debug_clk: BPMP state of the display clocks into the kernel log, once at "init" (before nvidia.ko
++#   loads) and again from orin_debug_dump. Ubuntu reference: logs/raw/2026-11-28-ubuntu-display-clocks.txt
++service orin_debug_clk /system/bin/sh -c "l=$$(for c in disp hub nvdisplay_p0 nvdisplay_p1 nvdisplay_p0_ref fuse dsi_core sppll0_vco sppll0_clkouta vpll0 vpll1 rg0 rg1 rg0_m rg1_m disppll disphubpll pre_sor0 pre_sor1 sor0 sor1 sor0_m sor_pad_input sf0 dp_link_ref osc maud aza_2xbit aza_bit dce_cpu nafll_dce; do printf '%s=%s ' $$c $$(timeout 2 cat /sys/kernel/debug/bpmp/debug/clk/$$c/state 2>&1); done); echo orin_dbg clk: $$l > /dev/kmsg"
++    user root
++    group root log
++    seclabel u:r:su:s0
++    oneshot
++    disabled
++
++on init
++    mount debugfs debugfs /sys/kernel/debug
++    start orin_debug_clk
 +
 +on late-init
 +    mount debugfs debugfs /sys/kernel/debug
