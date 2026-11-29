@@ -1,4 +1,4 @@
-From 8ee8055baca356a2ed3b3f421858cc38ca4ae697 Mon Sep 17 00:00:00 2001
+From 48d0ab6f602deebc12d96f8ece7e1ba2a0640f03 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:42:17 -0500
 Subject: [PATCH 11/11] android: bindgen on 32-bit ARM without the aapcs-vfp
@@ -9,7 +9,7 @@ Subject: [PATCH 11/11] android: bindgen on 32-bit ARM without the aapcs-vfp
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
-index e004bf95b01..ba4313a7813 100644
+index e004bf95b01..07d0f9a45e2 100644
 --- a/android/mesa3d_cross.mk
 +++ b/android/mesa3d_cross.mk
 @@ -34,6 +34,9 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
@@ -27,7 +27,7 @@ index e004bf95b01..ba4313a7813 100644
  		"cpp_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                        \
  		"needs_exe_wrapper = true\n"		"skip_sanity_check = true\n"                                                                                      \
 -		"bindgen_clang_arguments = ['--target=$(if $(filter arm,$(MESON_CPU_FAMILY)),armv7a-linux-androideabi,$(MESON_CPU_FAMILY)-linux-android)$(PLATFORM_SDK_VERSION)', '-nostdlibinc', '-resource-dir', '$(MESA3D_CLANG_RESOURCE_DIR)', \
-+		"bindgen_clang_arguments = ['--target=$(if $(filter arm,$(MESON_CPU_FAMILY)),armv7a-linux-androideabi,$(MESON_CPU_FAMILY)-linux-android)$(PLATFORM_SDK_VERSION)', '-nostdlibinc', '-resource-dir', '$(MESA3D_CLANG_RESOURCE_DIR)', $(if $(filter arm,$(MESON_CPU_FAMILY)),'-U__ARM_32BIT_STATE',) \
++		"bindgen_clang_arguments = ['--target=$(if $(filter arm,$(MESON_CPU_FAMILY)),armv7a-linux-androideabi,$(MESON_CPU_FAMILY)-linux-android)$(PLATFORM_SDK_VERSION)', '-nostdlibinc', '-resource-dir', '$(MESA3D_CLANG_RESOURCE_DIR)', $(if $(filter arm,$(MESON_CPU_FAMILY)),'-U__ARM_32BIT_STATE'$(comma),) \
                               $(foreach inc,$(filter-out %/vulkan-headers/include %/vulkan/include,$(nospace-includes)),'$(call abs-include,$(inc))', )]\n" \
  		"[binaries]\n"                                                                                                    \
  		"ar = '$(AOSP_ABSOLUTE_PATH)/$($($(M_TARGET_PREFIX))TARGET_AR)'\n"                                                \
