@@ -1,0 +1,7 @@
+# orin-lineage: clang sanitizer ignore list for NVIDIA's OS-agnostic cores (nv-kernel.o, nv-modeset-kernel.o).
+# The cores are built with -fsanitize=kcfi so their functions carry kCFI type hashes (kernel/kbuild code calls into
+# them through pointers). Their own indirect calls are NOT checked: NVOC calls constructors/vtables through
+# generic pointer types on purpose (boot 4: "CFI failure at __nvoc_objCreateDynamic ... __nvoc_objCreateDynamic_
+# OBJHALMGR"). Ignoring a source drops the checks in its functions, not the type hashes on them.
+[kcfi]
+src:*

@@ -11,6 +11,8 @@
 # prefix), FUNCTION_ALIGNMENT_4B. utils.mk appends EXTRA_CFLAGS to the cores' CFLAGS.
 nvd_core_hardening := -fsanitize=kcfi -fsanitize-cfi-icall-experimental-normalize-integers \
   -mbranch-protection=pac-ret+bti -fsanitize=shadow-call-stack
+# ...but no kCFI checks inside the cores themselves (kcfi-core-ignorelist.txt; CURDIR = this nvdisplay dir):
+nvd_core_hardening += -fsanitize-ignorelist=$(CURDIR)/kcfi-core-ignorelist.txt
 nvd_core_vars := TARGET_ARCH=aarch64 CC="clang --target=aarch64-linux-gnu" CXX="clang++ --target=aarch64-linux-gnu" \
   LD=ld.lld AR=llvm-ar OBJCOPY=llvm-objcopy HOST_CC=clang EXTRA_CFLAGS="$(nvd_core_hardening)"
 nvd_core_make = env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES make -j$(shell nproc) $(nvd_core_vars) -C
