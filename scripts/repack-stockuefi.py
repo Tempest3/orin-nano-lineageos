@@ -43,7 +43,11 @@ DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused
                  # boot 11: RM info-level messages (clock/reset/DCE steps) + a big enough log buffer to keep them
                  " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M"
                  # boot 12: GKI defaults to protected KVM (pKVM); L4T runs without it. Last kvm-arm.mode= wins.
-                 " kvm-arm.mode=nvhe")
+                 " kvm-arm.mode=nvhe"
+                 # boot 13: who turns the HDMI (sor0/sf0) clocks off before nvidia loads? Boot-time clk trace with a
+                 # stack per disable; orin_debug_dump copies /sys/kernel/tracing/trace to /metadata at ~25 s.
+                 " trace_event=clk:clk_disable,clk:clk_unprepare,clk:clk_set_parent trace_trigger=clk_disable.stacktrace"
+                 " trace_buf_size=16M")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
