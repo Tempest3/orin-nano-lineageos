@@ -1,0 +1,14 @@
+diff --git a/initfiles/ueventd.t234ref.rc b/initfiles/ueventd.t234ref.rc
+index 8878007..1753eaa 100644
+--- a/initfiles/ueventd.t234ref.rc
++++ b/initfiles/ueventd.t234ref.rc
+@@ -57,6 +57,9 @@
+ /dev/nvgpu/igpu0/dbg   0666   root   root
+ /dev/nvgpu/igpu0/prof  0666   root   root
+ /dev/nvgpu/igpu0/tsg   0666   root   root
++# orin-lineage: NVK on nvgpu converts syncpoint fences <-> sync_file through NVIDIA's OOT host1x-fence driver
++# (Android fences, Zink implicit sync). 0666 as on L4T Ubuntu; without it SF crashes in Zink (boot 29).
++/dev/host1x-fence      0666   root   root
+ /dev/tlk_device        0660   system drmrpc
+ /dev/trusty-ipc-dev0   0660   system drmrpc
+ /dev/block/mmcblk0rpmb 0600   system drmrpc
