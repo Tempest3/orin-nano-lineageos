@@ -1,0 +1,38 @@
+nvidia-drm: an SDR-EOTF HDR_OUTPUT_METADATA blob does not enable the HDR infoframe
+
+drm_hwcomposer sets a zeroed hdr_output_metadata blob (type 1, EOTF traditional gamma SDR) on every modeset to a
+non-HDR sink. nvidia-drm turned any blob into hdrInfoFrame.enabled, and NVKMS then fails the modeset with head
+status INVALID_FLIP (nvDpyIsHDRCapable == false), seen as atomic check -EINVAL (boots 23-26, Samsung S24D590).
+Treat EOTF SDR as no override, like i915/amdgpu. orin-lineage.
+---
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-connector.c b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+index 2bfd07d..d63547f 100644
+--- a/kernel-open/nvidia-drm/nvidia-drm-connector.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+@@ -359,7 +359,7 @@ static int nv_drm_connector_get_modes(struct drm_connector *connector)
+     return count;
+ }
+ 
+-static int nv_drm_connector_mode_valid(struct drm_connector    *connector,
++static enum drm_mode_status nv_drm_connector_mode_valid(struct drm_connector    *connector,
+ #if defined(NV_DRM_CONNECTOR_HELPER_FUNCS_MODE_VALID_HAS_CONST_MODE_ARG)
+                                        const struct drm_display_mode *mode)
+ #else
+@@ -440,8 +440,16 @@ __nv_drm_connector_atomic_check(struct drm_connector *connector,
+     req_config->flags.hdrInfoFrameChanged =
+         !drm_connector_atomic_hdr_metadata_equal(old_connector_state,
+                                                  new_connector_state);
++    /*
++     * orin-lineage: drm_hwcomposer always sets a zeroed blob (static type 1, EOTF 0 = traditional gamma SDR) on
++     * non-HDR sinks. Enabling the HDR infoframe override for it makes NVKMS reject the modeset
++     * (INVALID_FLIP: "dpy not HDR capable"). An SDR-EOTF blob means no HDR signalling, as in i915/amdgpu.
++     */
+     if (new_connector_state->hdr_output_metadata &&
+-        new_connector_state->hdr_output_metadata->data) {
++        new_connector_state->hdr_output_metadata->data &&
++        ((struct hdr_output_metadata *)
++             new_connector_state->hdr_output_metadata->data)->hdmi_metadata_type1.eotf !=
++            HDMI_EOTF_TRADITIONAL_GAMMA_SDR) {
+ 
+         /*
+          * Note that HDMI definitions are used here even though we might not
