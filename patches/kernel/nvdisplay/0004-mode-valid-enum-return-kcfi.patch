@@ -1,0 +1,19 @@
+nvidia-drm: mode_valid must return enum drm_mode_status (kCFI)
+
+drm_connector_helper_funcs.mode_valid returns enum drm_mode_status; nv_drm_connector_mode_valid returned int.
+C accepts the assignment, but kCFI hashes the prototype -> "CFI failure ... target: nv_drm_connector_mode_valid"
+kernel panic on the first DP hotplug probe (boot 19). orin-lineage.
+---
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-connector.c b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+index 2bfd07d..5e5c7b1 100644
+--- a/kernel-open/nvidia-drm/nvidia-drm-connector.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+@@ -359,7 +359,7 @@ static int nv_drm_connector_get_modes(struct drm_connector *connector)
+     return count;
+ }
+ 
+-static int nv_drm_connector_mode_valid(struct drm_connector    *connector,
++static enum drm_mode_status nv_drm_connector_mode_valid(struct drm_connector    *connector,
+ #if defined(NV_DRM_CONNECTOR_HELPER_FUNCS_MODE_VALID_HAS_CONST_MODE_ARG)
+                                        const struct drm_display_mode *mode)
+ #else
