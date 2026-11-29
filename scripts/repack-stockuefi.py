@@ -39,7 +39,9 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused hung_task_panic=1"
                  " hardlockup_panic=1 nmi_watchdog=1 irqchip.gicv3_pseudo_nmi=1"
                  # boot 10: keep firmware-enabled clocks (display) on, together with the sync unpowergate fix
-                 " clk_ignore_unused")
+                 " clk_ignore_unused"
+                 # boot 11: RM info-level messages (clock/reset/DCE steps) + a big enough log buffer to keep them
+                 " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
