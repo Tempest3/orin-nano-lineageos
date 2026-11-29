@@ -1,8 +1,9 @@
 DEBUG (bring-up only): log why nvidia-drm atomic checks fail
 
 nvidia-drm turns NVKMS validation failures into a bare -EINVAL and kapi debug logging is compiled out of release
-builds. Print kapi debug messages as INFO and one line per failing nvidia-drm check. Boot 23: drm_hwcomposer modeset
--> "atomic driver check failed: -22". Drop once the display works. orin-lineage.
+builds. Print kapi debug messages as INFO, the SET_MODE reply statuses also when the ioctl fails, and one line per
+failing nvidia-drm check. Boot 23/24: drm_hwcomposer modeset -> "NVKMS_IOCTL_SET_MODE ioctl failed". Drop once the
+display works. orin-lineage.
 ---
 diff --git a/kernel-open/nvidia-drm/nvidia-drm-crtc.c b/kernel-open/nvidia-drm/nvidia-drm-crtc.c
 index 8a6d3cd..7d2dab5 100644
@@ -55,3 +56,20 @@ index 9e72457..6c1981a 100644
                    device->gpuId, ##__VA_ARGS__)
  
  /*
+diff --git a/src/nvidia-modeset/kapi/src/nvkms-kapi.c b/src/nvidia-modeset/kapi/src/nvkms-kapi.c
+index 44e719b..e6a464c 100644
+--- a/src/nvidia-modeset/kapi/src/nvkms-kapi.c
++++ b/src/nvidia-modeset/kapi/src/nvkms-kapi.c
+@@ -3461,10 +3461,10 @@ static NvBool KmsSetMode(
+         nvKmsKapiLogDeviceDebug(
+             device,
+             "NVKMS_IOCTL_SET_MODE ioctl failed");
+-        goto done;
++        /* orin-lineage: fall through and print the reply statuses (filled even when the ioctl fails) */
+     }
+ 
+-    if (params->reply.status != NVKMS_SET_MODE_STATUS_SUCCESS)
++    if (!status || params->reply.status != NVKMS_SET_MODE_STATUS_SUCCESS)
+     {
+         int i;
+ 
