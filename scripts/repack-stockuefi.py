@@ -34,7 +34,10 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 # pd_ignore_unused: keep power domains the firmware left on. The display's "disp" domain was switched off as unused
 # at 3 s; on L4T HDMI audio (3510000.hda, same domain) keeps it on, but on Android snd-hda-tegra binds only at
 # ~34 s, after nvidia's DCE read display registers (boot 5: dce-fabric TIMEOUT_ERR @0x1380c01c). Test, not the fix.
-DEBUG_CMDLINE = "panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused"
+# hung_task_panic (120 s in D state) + hardlockup_panic (perf NMI detector needs gicv3 pseudo-NMI): boot 8 hung
+# past the userspace reboot timer and the power cut lost its log.
+DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused hung_task_panic=1"
+                 " hardlockup_panic=1 nmi_watchdog=1 irqchip.gicv3_pseudo_nmi=1")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.

@@ -1,20 +1,29 @@
-init.concord.rc: bring-up debug service: state into the kernel log every 60 s, logcat + reboot at 600 s
+init.concord.rc: bring-up debug services: 60 s state dumps (kmsg + /metadata), separate 600 s reboot timer
 
-No serial console and no display yet. Every 60 s: EMC/CPU clocks, PSI, top, D-state tasks into /dev/kmsg;
-after 600 s the properties and the logcat tail, then sysrq reboot (log kept in ramoops).
+No serial console and no display yet. Dumps are synced to /metadata so a power cut keeps them; every read
+is under timeout; the reboot timer doesn't depend on the dump loop (boot 8 hung past its timer).
 
---- a/initfiles/init.concord.rc	2026-11-28 20:48:30.024679895 -0500
-+++ b/initfiles/init.concord.rc	2026-11-28 20:48:30.025528855 -0500
-@@ -27,3 +27,18 @@
+--- a/initfiles/init.concord.rc	2026-11-28 21:21:19.207489360 -0500
++++ b/initfiles/init.concord.rc	2026-11-28 21:21:19.209442225 -0500
+@@ -27,3 +27,30 @@
      write /dev/cpuset/background/cpus 0-7
      write /dev/cpuset/system-background/cpus 0-7
      write /dev/cpuset/top-app/cpus 0-7
 +
-+# orin-lineage bring-up (no serial console, no display). Every 60 s: CPU/memory clocks, load and the busiest
-+# processes into the kernel log; after 600 s also the properties and the logcat tail, then reboot through sysrq.
-+# The kernel log survives the warm reboot in ramoops; Ubuntu reads it from /sys/fs/pstore
-+# (notes/scripts/lineage/collect-boot-log.sh). Remove once the device is usable.
-+service orin_debug_reboot /system/bin/sh -c "for i in 1 2 3 4 5 6 7 8 9 10; do sleep 60; k=/dev/kmsg; echo orin_dbg t=$i emc=$(cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$(cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$(cat /proc/loadavg) > $k; cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /' > $k; top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /' > $k; ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /' > $k; done; getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
++# orin-lineage bring-up (no serial console, no display). Remove once the device is usable.
++# orin_debug_dump: every 60 s CPU/memory clocks, load, PSI, the busiest and the stuck (D) processes, into the kernel
++#   log AND /metadata/orin_dbg.log (synced, so it survives a power cut; Ubuntu reads it from the NVMe metadata
++#   partition). Every read is under `timeout`, so a hung sysfs/debugfs file can't stop the loop.
++# orin_debug_reboot: separate timer. After 600 s: properties + logcat tail (also under timeout), then sysrq reboot;
++#   the kernel log survives the warm reboot in ramoops (/sys/fs/pstore on Ubuntu).
++service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $f; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 60; { echo orin_dbg t=$i emc=$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $f; sync; done"
++    user root
++    group root log
++    seclabel u:r:su:s0
++    oneshot
++    disabled
++
++service orin_debug_reboot /system/bin/sh -c "sleep 600; echo orin_debug_reboot: dumping state > /dev/kmsg; timeout 20 getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; timeout 30 logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
 +    user root
 +    group root log
 +    seclabel u:r:su:s0
@@ -24,3 +33,6 @@ after 600 s the properties and the logcat tail, then sysrq reboot (log kept in r
 +on late-init
 +    mount debugfs debugfs /sys/kernel/debug
 +    start orin_debug_reboot
++
++on post-fs
++    start orin_debug_dump
