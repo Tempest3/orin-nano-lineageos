@@ -1,0 +1,23 @@
+init.concord.rc: bring-up timed reboot that dumps logcat into the kernel log (ramoops)
+
+No serial console and no display yet: after 240 s copy properties + the logcat tail into /dev/kmsg, then sysrq reboot.
+
+--- a/initfiles/init.concord.rc	2026-11-28 20:17:17.281147018 -0500
++++ b/initfiles/init.concord.rc	2026-11-28 20:17:17.284359849 -0500
+@@ -27,3 +27,16 @@
+     write /dev/cpuset/background/cpus 0-7
+     write /dev/cpuset/system-background/cpus 0-7
+     write /dev/cpuset/top-app/cpus 0-7
++
++# orin-lineage bring-up (no serial console, no display): after 240 s, copy the tail of logcat and key properties
++# into the kernel log, then reboot through sysrq. The kernel log survives the warm reboot in ramoops and Ubuntu
++# reads it from /sys/fs/pstore (notes/scripts/lineage/collect-boot-log.sh). Remove once the device is usable.
++service orin_debug_reboot /system/bin/sh -c "sleep 240; echo orin_debug_reboot: dumping state > /dev/kmsg; getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
++    user root
++    group root log
++    seclabel u:r:su:s0
++    oneshot
++    disabled
++
++on late-init
++    start orin_debug_reboot

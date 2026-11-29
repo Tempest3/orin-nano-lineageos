@@ -30,7 +30,11 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 # RAM (ramoops_carveout in the L4T DTB, CONFIG_PSTORE_RAM=y) and the next boot (Ubuntu on the SD, BootNext was
 # used up) can read it from /sys/fs/pstore. A power cut loses it.
 # printk.devkmsg=on: /dev/kmsg is rate-limited to 10 lines per 5 s, which dropped first-stage init's error (boot 1).
-DEBUG_CMDLINE = "panic=10 printk.devkmsg=on"
+# softlockup_panic=1: a CPU stuck in the kernel panics (→ reboot, log kept) instead of hanging (boot 6 hung).
+# pd_ignore_unused: keep power domains the firmware left on. The display's "disp" domain was switched off as unused
+# at 3 s; on L4T HDMI audio (3510000.hda, same domain) keeps it on, but on Android snd-hda-tegra binds only at
+# ~34 s, after nvidia's DCE read display registers (boot 5: dce-fabric TIMEOUT_ERR @0x1380c01c). Test, not the fix.
+DEBUG_CMDLINE = "panic=10 printk.devkmsg=on softlockup_panic=1 pd_ignore_unused"
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
