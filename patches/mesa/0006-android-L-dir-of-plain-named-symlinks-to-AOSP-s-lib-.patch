@@ -1,0 +1,44 @@
+From 08f4b4d666c2683effa063f2d3f838ed2d9ad2af Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:16:12 -0500
+Subject: [PATCH 6/6] android: -L dir of plain-named symlinks to AOSP's
+ lib*.vendor.so (meson finds libc++ for Rust+C++ links)
+
+---
+ android/mesa3d_cross.mk | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index 2e08d056108..0e0079e7d05 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -31,6 +31,8 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # No ccache in c/cpp: meson gives rustc the C compiler's first word as its linker (ccache breaks that).
+ # skip_sanity_check: meson's rust check links an executable; AOSP gives no sysroot/-L for that (-llog not found).
+ # Mesa only builds target Rust staticlibs, linked by the C link line (m-lld-flags), so the check is not representative.
++# -L$(MESON_GEN_DIR)/libs (symlinks lib<x>.so → AOSP's lib<x>.vendor.so): meson's find_library('c++') (C++ stdlib
++# for links that mix Rust and C++) needs -lc++ to resolve; AOSP passes the .so files by full path only.
+ # MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+@@ -190,6 +192,7 @@ define m-lld-flags
+   $(PRIVATE_TARGET_GLOBAL_LDFLAGS) \
+   $(PRIVATE_LDFLAGS) \
+   $(PRIVATE_ALL_SHARED_LIBRARIES) \
++  -L$(call relative-to-absolute,$(MESON_GEN_DIR))/libs \
+   $(PRIVATE_TARGET_CRTEND_SO_O) \
+   $(PRIVATE_LDLIBS)
+ endef
+@@ -262,6 +265,9 @@ $(MESON_GEN_FILES_TARGET): PREPROCESS_MESON_CONFIGS:=$(PREPROCESS_MESON_CONFIGS)
+ $(MESON_GEN_FILES_TARGET): MESON_GEN_DIR:=$(MESON_GEN_DIR)
+ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.*'))
+ 	mkdir -p $(dir $@)
++	# -l<name> targets for meson's find_library (AOSP names them lib*.vendor.so and passes full paths only)
++	rm -rf $(dir $@)/libs && mkdir -p $(dir $@)/libs
++	$(foreach l,$(PRIVATE_ALL_SHARED_LIBRARIES),ln -sf $(call relative-to-absolute,$(l)) $(dir $@)/libs/$(subst .vendor.so,.so,$(notdir $(l)));)
+ 	echo -e "[properties]\n"                                                                                                  \
+ 		"c_args = [$(foreach flag,$(call filter-c-flags,$(m-c-flags)),'$(flag)', ) \
+                            $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )'']\n" \
+-- 
+2.56.1
+
