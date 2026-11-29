@@ -1,4 +1,4 @@
-From 08f4b4d666c2683effa063f2d3f838ed2d9ad2af Mon Sep 17 00:00:00 2001
+From 5bf3b65f56d6a46d9eff0a41d1dc15d0d84595d8 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:16:12 -0500
 Subject: [PATCH 6/6] android: -L dir of plain-named symlinks to AOSP's
@@ -9,7 +9,7 @@ Subject: [PATCH 6/6] android: -L dir of plain-named symlinks to AOSP's
  1 file changed, 6 insertions(+)
 
 diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
-index 2e08d056108..0e0079e7d05 100644
+index 2e08d056108..bd61300d87b 100644
 --- a/android/mesa3d_cross.mk
 +++ b/android/mesa3d_cross.mk
 @@ -31,6 +31,8 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
@@ -25,7 +25,7 @@ index 2e08d056108..0e0079e7d05 100644
    $(PRIVATE_TARGET_GLOBAL_LDFLAGS) \
    $(PRIVATE_LDFLAGS) \
    $(PRIVATE_ALL_SHARED_LIBRARIES) \
-+  -L$(call relative-to-absolute,$(MESON_GEN_DIR))/libs \
++  -L$(MESON_GEN_DIR)/libs \
    $(PRIVATE_TARGET_CRTEND_SO_O) \
    $(PRIVATE_LDLIBS)
  endef
