@@ -1,7 +1,7 @@
 From 495c55976c9c8959d91f0174c27281f1e5a8884b Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:25:17 -0500
-Subject: [PATCH 08/13] android: native mesa_clc/vtn_bindgen2 via host wrappers
+Subject: [PATCH 08/14] android: native mesa_clc/vtn_bindgen2 via host wrappers
  (Fedora build, Ubuntu build container)
 
 ---

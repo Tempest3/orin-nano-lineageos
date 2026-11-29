@@ -1,7 +1,7 @@
 From dd9499952be17d69e4a6a52378092d91ee1ad672 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 07:21:04 -0500
-Subject: [PATCH 12/13] android: vulkan lib suffix for nouveau (NVK)
+Subject: [PATCH 12/14] android: vulkan lib suffix for nouveau (NVK)
 
 Without it the module is named 'vulkan.' and links an empty file.
 ---

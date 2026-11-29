@@ -1,0 +1,18 @@
+minigbm-upstream: allocator APEX service gets LD_LIBRARY_PATH for Mesa NVK deps
+
+The vendor APEX namespace only searches its own lib64; zink loads the NVK ICD from /vendor/lib64/hw (RUNPATH
+$ORIGIN = hw/), whose NEEDED libz/libhardware/libui (+ libui deps) live in /vendor/lib64 (permitted path, not
+searched). Boot 21. orin-lineage.
+---
+diff --git a/cros_gralloc/aidl/allocator.minigbm_upstream.rc b/cros_gralloc/aidl/allocator.minigbm_upstream.rc
+index a6d0290..abd44f1 100644
+--- a/cros_gralloc/aidl/allocator.minigbm_upstream.rc
++++ b/cros_gralloc/aidl/allocator.minigbm_upstream.rc
+@@ -1,5 +1,7 @@
+ service vendor.graphics.allocator.minigbm_upstream /vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm_upstream
+     class hal animation
++    # orin-lineage: Mesa (gbm_mesa -> zink -> NVK ICD in /vendor/lib64/hw) needs vendor libs the APEX does not bundle
++    setenv LD_LIBRARY_PATH /apex/com.android.hardware.graphics.allocator/lib64:/vendor/lib64
+     user system
+     group graphics drmrpc
+     capabilities SYS_NICE
