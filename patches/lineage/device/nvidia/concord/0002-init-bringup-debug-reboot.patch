@@ -1,18 +1,20 @@
-init.concord.rc: bring-up timed reboot that dumps logcat into the kernel log (ramoops)
+init.concord.rc: bring-up debug service: state into the kernel log every 60 s, logcat + reboot at 600 s
 
-No serial console and no display yet: after 240 s copy properties + the logcat tail into /dev/kmsg, then sysrq reboot.
+No serial console and no display yet. Every 60 s: EMC/CPU clocks, PSI, top, D-state tasks into /dev/kmsg;
+after 600 s the properties and the logcat tail, then sysrq reboot (log kept in ramoops).
 
---- a/initfiles/init.concord.rc	2026-11-28 20:17:17.281147018 -0500
-+++ b/initfiles/init.concord.rc	2026-11-28 20:17:17.284359849 -0500
-@@ -27,3 +27,16 @@
+--- a/initfiles/init.concord.rc	2026-11-28 20:48:30.024679895 -0500
++++ b/initfiles/init.concord.rc	2026-11-28 20:48:30.025528855 -0500
+@@ -27,3 +27,18 @@
      write /dev/cpuset/background/cpus 0-7
      write /dev/cpuset/system-background/cpus 0-7
      write /dev/cpuset/top-app/cpus 0-7
 +
-+# orin-lineage bring-up (no serial console, no display): after 240 s, copy the tail of logcat and key properties
-+# into the kernel log, then reboot through sysrq. The kernel log survives the warm reboot in ramoops and Ubuntu
-+# reads it from /sys/fs/pstore (notes/scripts/lineage/collect-boot-log.sh). Remove once the device is usable.
-+service orin_debug_reboot /system/bin/sh -c "sleep 240; echo orin_debug_reboot: dumping state > /dev/kmsg; getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
++# orin-lineage bring-up (no serial console, no display). Every 60 s: CPU/memory clocks, load and the busiest
++# processes into the kernel log; after 600 s also the properties and the logcat tail, then reboot through sysrq.
++# The kernel log survives the warm reboot in ramoops; Ubuntu reads it from /sys/fs/pstore
++# (notes/scripts/lineage/collect-boot-log.sh). Remove once the device is usable.
++service orin_debug_reboot /system/bin/sh -c "for i in 1 2 3 4 5 6 7 8 9 10; do sleep 60; k=/dev/kmsg; echo orin_dbg t=$i emc=$(cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$(cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$(cat /proc/loadavg) > $k; cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /' > $k; top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /' > $k; ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /' > $k; done; getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
 +    user root
 +    group root log
 +    seclabel u:r:su:s0
@@ -20,4 +22,5 @@ No serial console and no display yet: after 240 s copy properties + the logcat t
 +    disabled
 +
 +on late-init
++    mount debugfs debugfs /sys/kernel/debug
 +    start orin_debug_reboot
