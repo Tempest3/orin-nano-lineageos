@@ -43,8 +43,9 @@ DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 hung_task_panic=
                  " kprobe_event=p:rst_module,tegra_bpmp_reset_module,id=%x1:u32;"
                  "p:rst_assert,tegra_bpmp_reset_assert,id=%x1:u32;"
                  "p:rst_deassert,tegra_bpmp_reset_deassert,id=%x1:u32"
-                 " trace_options=stacktrace trace_buf_size=16M"
-                 " drm.debug=0x16 softlockup_panic=1 hung_task_panic=1")
+                 " trace_options=stacktrace trace_buf_size=16M")
+# drm.debug=0x16 dropped after boot 31: once frames commit it floods printk (~400 lines per 0.25 s, ramoops console)
+# and boots 30/31 froze hard ~1-2 min after boot_completed (softlockup/hung_task panics never fired).
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
