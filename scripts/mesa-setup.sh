@@ -40,6 +40,12 @@ done
 for t in mesa_clc vtn_bindgen2; do
   [ -x "$PROJ/tools/mesa-native/bin/$t" ] || { echo "missing $PROJ/tools/mesa-native/bin/$t"; exit 1; }
 done
+# They are Fedora host builds (linked to the host's libLLVM.so.23.1); the build runs in the Ubuntu distrobox →
+# wrappers that run them on the host (distrobox-host-exec keeps the working directory; paths are the same).
+W=$PROJ/tools/mesa-native/hostwrap; mkdir -p "$W"
+for t in mesa_clc vtn_bindgen2; do
+  printf '#!/bin/sh\nexec distrobox-host-exec %s "$@"\n' "$PROJ/tools/mesa-native/bin/$t" > "$W/$t"; chmod +x "$W/$t"
+done
 # bindgen-cli 0.72.1 (AOSP's prebuilt 0.72.0 is on Mesa's known-buggy list), built with our cargo; runtime libclang = AOSP's.
 if [ ! -x "$PROJ/tools/bindgen/bin/bindgen" ]; then
   T=$PROJ/tools

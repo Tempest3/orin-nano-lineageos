@@ -1,0 +1,28 @@
+From 495c55976c9c8959d91f0174c27281f1e5a8884b Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:25:17 -0500
+Subject: [PATCH 8/8] android: native mesa_clc/vtn_bindgen2 via host wrappers
+ (Fedora build, Ubuntu build container)
+
+---
+ android/mesa3d_cross.mk | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index 8d1f93a99bb..0bbc8ec5083 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -33,8 +33,8 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # Mesa only builds target Rust staticlibs, linked by the C link line (m-lld-flags), so the check is not representative.
+ # -L$(MESON_GEN_DIR)/libs (symlinks lib<x>.so → AOSP's lib<x>.vendor.so): meson's find_library('c++') (C++ stdlib
+ # for links that mix Rust and C++) needs -lc++ to resolve; AOSP passes the .so files by full path only.
+-# MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
+-MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
++# MESA3D_NATIVE_TOOLS = host wrappers (mesa-setup.sh) for the native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
++MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/hostwrap)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+ MESA3D_RUSTC := $(MESA3D_RUST_BIN)/rustc
+ # bindgen: AOSP's prebuilt is 0.72.0, which Mesa rejects as buggy → bindgen-cli 0.72.1 built with cargo into
+-- 
+2.56.1
+
