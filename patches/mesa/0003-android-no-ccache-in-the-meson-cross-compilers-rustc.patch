@@ -1,0 +1,36 @@
+From 728b9ec569c44a5ab3690a8ea5a54d30fa149c66 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:07:35 -0500
+Subject: [PATCH 3/3] android: no ccache in the meson cross compilers (rustc
+ uses c[0] as linker)
+
+---
+ android/mesa3d_cross.mk | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index 1b4246a4739..c05054c5019 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -28,6 +28,7 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ # orin-lineage: NVK needs Rust (NAK), bindgen, and mesa_clc/vtn_bindgen2 from THIS Mesa tree (the
+ # prebuilts/mesa-build-dep ones are Lineage's 26.2 build; their output must match the tree being built).
+ # AOSP's Android Rust std is built panic=abort → the target rustc must use it too (meson's sanity check fails otherwise).
++# No ccache in c/cpp: meson gives rustc the C compiler's first word as its linker (ccache breaks that).
+ # MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+@@ -268,8 +269,8 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
+                              $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )]\n" \
+ 		"[binaries]\n"                                                                                                    \
+ 		"ar = '$(AOSP_ABSOLUTE_PATH)/$($($(M_TARGET_PREFIX))TARGET_AR)'\n"                                                \
+-		"c = [$(foreach arg,$(PRIVATE_CC),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"           \
+-		"cpp = [$(foreach arg,$(PRIVATE_CXX),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"        \
++		"c = [$(foreach arg,$(filter-out %ccache,$(PRIVATE_CC)),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"           \
++		"cpp = [$(foreach arg,$(filter-out %ccache,$(PRIVATE_CXX)),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"        \
+ 		"c_ld = 'lld'\n"                                                                                                  \
+ 		"cpp_ld = 'lld'\n\n"                                                                                              \
+ 		"pkgconfig = ['env', 'PKG_CONFIG_LIBDIR=' + '$(call relative-to-absolute,$(MESON_GEN_DIR))', '/usr/bin/pkg-config']\n\n" \
+-- 
+2.56.1
+
