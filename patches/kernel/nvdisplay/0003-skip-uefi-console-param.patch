@@ -1,0 +1,40 @@
+nv: nvidia.skip_uefi_console module parameter (default off)
+
+With DP connected at power-on, the stock UEFI lights the display and leaves /chosen/framebuffer; RM then takes
+over that console and DCE times out reading 0x1380c01c (boots 7-16). The cold-init path (no UEFI console) works
+(boot 17). The parameter makes nv_get_screen_info() report no console, to test whether cold init also works on
+top of the display UEFI left running.
+
+diff --git a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
+index b627505..33c7494 100644
+--- a/kernel-open/nvidia/nv.c
++++ b/kernel-open/nvidia/nv.c
+@@ -6298,6 +6298,15 @@ failed:
+     return NV_ERR_NOT_SUPPORTED;
+ }
+ 
++/*
++ * orin-lineage: nvidia.skip_uefi_console=1 reports no boot console framebuffer to RM, so it initializes the display
++ * as on a cold boot instead of taking over the console UEFI lit. On Android that takeover path fails: DCE times out
++ * reading 0x1380c01c and RmInitAdapter fails ("Cannot initialize DCE firmware RM"); cold init works.
++ * Default off = unchanged behaviour.
++ */
++static bool nv_skip_uefi_console;
++module_param_named(skip_uefi_console, nv_skip_uefi_console, bool, 0444);
++
+ void NV_API_CALL nv_get_screen_info(
+     nv_state_t  *nv,
+     NvU64       *pPhysicalAddress,
+@@ -6318,6 +6327,12 @@ void NV_API_CALL nv_get_screen_info(
+     *pPhysicalAddress = 0;
+     *pFbWidth = *pFbHeight = *pFbDepth = *pFbPitch = *pFbSize = 0;
+ 
++    if (nv_skip_uefi_console)
++    {
++        nv_printf(NV_DBG_ERRORS, "NVRM: skip_uefi_console=1: not reporting the boot console framebuffer\n");
++        return;
++    }
++
+ #if defined(CONFIG_OF)
+     //
+     // Try to get the framebuffer information from device tree simple-framebuffer node.

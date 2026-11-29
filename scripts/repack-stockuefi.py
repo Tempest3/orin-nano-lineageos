@@ -37,12 +37,14 @@ BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglev
 #   NVreg_ResmanDebugLevel=0 + log_buf_len: NVIDIA RM info messages, kept in the log.
 #   boot 14: kprobes on the BPMP reset ops (display resets: nvdisplay 16, dpaux0 8, dsi_core 3, mipi_cal 37) with a
 #   stack per event; orin_debug_dump copies /sys/kernel/tracing/trace to /metadata at ~25 s.
+#   nvidia.skip_uefi_console=1 (patch nvdisplay/0003): RM ignores the console UEFI lit (DP plugged at power-on).
 DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 hung_task_panic=1"
                  " nvidia.NVreg_ResmanDebugLevel=0 log_buf_len=16M"
                  " kprobe_event=p:rst_module,tegra_bpmp_reset_module,id=%x1:u32;"
                  "p:rst_assert,tegra_bpmp_reset_assert,id=%x1:u32;"
                  "p:rst_deassert,tegra_bpmp_reset_deassert,id=%x1:u32"
-                 " trace_options=stacktrace trace_buf_size=16M")
+                 " trace_options=stacktrace trace_buf_size=16M"
+                 " nvidia.skip_uefi_console=1")
 
 # ANDROID_BOOTCONFIG from the same header, adapted: hardware = concord's init table name for the Orin Nano
 # (fstab.arvala, init.arvala.rc), boot device = the NVMe's PCIe controller (C4, 14160000.pcie) instead of eMMC.
