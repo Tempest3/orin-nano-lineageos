@@ -1,0 +1,20 @@
+init.concord.rc: mount the installed fstab (fstab.${ro.hardware}), not fstab.concord
+
+device.mk installs init.concord.rc as init.$(model).rc and fstab.concord as fstab.$(model); nothing
+installs /vendor/etc/fstab.concord, so mount_all failed ("Could not read fstab") and /data stayed unmounted (boot 5).
+
+diff --git a/initfiles/init.concord.rc b/initfiles/init.concord.rc
+index c382170..4f56095 100644
+--- a/initfiles/init.concord.rc
++++ b/initfiles/init.concord.rc
+@@ -17,8 +17,8 @@ import /vendor/etc/init/hw/init.t23x.rc
+ import /vendor/etc/init/hw/init.concord_common.rc
+ 
+ on fs
+-    mount_all /vendor/etc/fstab.concord
+-    swapon_all /vendor/etc/fstab.concord
++    mount_all /vendor/etc/fstab.${ro.hardware}
++    swapon_all /vendor/etc/fstab.${ro.hardware}
+ 
+ # Enable all cores
+ on init
