@@ -1,7 +1,7 @@
 From 0e82dd2d87d7ad4dcc953e89ea26a211fac76bc1 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:11:55 -0500
-Subject: [PATCH 5/8] android: bindgen-cli 0.72.1 from tools/bindgen with AOSP
+Subject: [PATCH 5/9] android: bindgen-cli 0.72.1 from tools/bindgen with AOSP
  libclang (0.72.0 rejected by Mesa)
 
 ---

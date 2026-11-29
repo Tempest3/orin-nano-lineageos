@@ -1,7 +1,7 @@
 From 5bf3b65f56d6a46d9eff0a41d1dc15d0d84595d8 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:16:12 -0500
-Subject: [PATCH 6/8] android: -L dir of plain-named symlinks to AOSP's
+Subject: [PATCH 6/9] android: -L dir of plain-named symlinks to AOSP's
  lib*.vendor.so (meson finds libc++ for Rust+C++ links)
 
 ---
