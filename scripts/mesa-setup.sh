@@ -40,4 +40,9 @@ done
 for t in mesa_clc vtn_bindgen2; do
   [ -x "$PROJ/tools/mesa-native/bin/$t" ] || { echo "missing $PROJ/tools/mesa-native/bin/$t"; exit 1; }
 done
+# bindgen-cli 0.72.1 (AOSP's prebuilt 0.72.0 is on Mesa's known-buggy list), built with our cargo; runtime libclang = AOSP's.
+if [ ! -x "$PROJ/tools/bindgen/bin/bindgen" ]; then
+  T=$PROJ/tools
+  distrobox enter lineage-build -- bash -c "export RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo PATH=$T/cargo/bin:\$PATH; cargo install --locked --root $T/bindgen bindgen-cli@0.72.1"
+fi
 echo "external/mesa: $(cat "$DST/VERSION"), $(git -C "$DST" log --oneline -1 | cut -c1-70)"

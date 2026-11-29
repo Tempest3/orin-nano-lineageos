@@ -1,0 +1,47 @@
+From 0e82dd2d87d7ad4dcc953e89ea26a211fac76bc1 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 02:11:55 -0500
+Subject: [PATCH 5/5] android: bindgen-cli 0.72.1 from tools/bindgen with AOSP
+ libclang (0.72.0 rejected by Mesa)
+
+---
+ android/mesa3d_cross.mk | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index a0f56745831..2e08d056108 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -35,7 +35,10 @@ AOSP_ABSOLUTE_PATH := $(realpath .)
+ MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
+ MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
+ MESA3D_RUSTC := $(MESA3D_RUST_BIN)/rustc
+-MESA3D_BINDGEN := $(AOSP_ABSOLUTE_PATH)/prebuilts/clang-tools/linux-x86/bin/bindgen
++# bindgen: AOSP's prebuilt is 0.72.0, which Mesa rejects as buggy → bindgen-cli 0.72.1 built with cargo into
++# $PROJ/tools/bindgen (orin-lineage/scripts/mesa-setup.sh), using AOSP's libclang.
++MESA3D_BINDGEN := $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/bindgen/bin/bindgen)
++MESA3D_LIBCLANG := $(AOSP_ABSOLUTE_PATH)/prebuilts/clang/host/linux-x86/$(or $(LLVM_PREBUILTS_VERSION),clang-r596125)/lib
+ MESA3D_HOST_PATH := $(MESA3D_NATIVE_TOOLS):$(MESA3D_RUST_BIN):$(AOSP_ABSOLUTE_PATH)/prebuilts/mesa-build-dep/bin:$(dir $(MESA3D_BINDGEN))
+ define relative-to-absolute
+ $(if $(patsubst /%,,$1),$(AOSP_ABSOLUTE_PATH)/$1,$1)
+@@ -96,7 +99,7 @@ MESA3D_GLES_BINS := \
+     $($(M_TARGET_PREFIX)MESA3D_LIBGLESV2_BIN) \
+ 
+ MESON_GEN_NINJA := \
+-	cd $(MESON_OUT_DIR) && PATH=$(MESA3D_HOST_PATH):/usr/bin:/usr/local/bin:$$PATH meson ./build \
++	cd $(MESON_OUT_DIR) && LIBCLANG_PATH=$(MESA3D_LIBCLANG) PATH=$(MESA3D_HOST_PATH):/usr/bin:/usr/local/bin:$$PATH meson ./build \
+ 	--cross-file $(call relative-to-absolute,$(MESON_GEN_DIR))/aosp_cross        \
+ 	--buildtype=release                                                          \
+ 	-Dplatforms=android                                                          \
+@@ -114,7 +117,7 @@ MESON_GEN_NINJA := \
+ 	-Dandroid-strict=false                                                      \
+ 	$(BOARD_MESA3D_MESON_ARGS)                                                   \
+ 
+-MESON_BUILD := PATH=$(MESA3D_HOST_PATH):/usr/bin:/bin:/sbin:$$PATH ninja -C $(MESON_OUT_DIR)/build
++MESON_BUILD := LIBCLANG_PATH=$(MESA3D_LIBCLANG) PATH=$(MESA3D_HOST_PATH):/usr/bin:/bin:/sbin:$$PATH ninja -C $(MESON_OUT_DIR)/build
+ 
+ $(MESON_GEN_FILES_TARGET): MESON_CPU_FAMILY := $(subst arm64,aarch64,$(TARGET_$(M_TARGET_PREFIX)ARCH))
+ 
+-- 
+2.56.1
+
