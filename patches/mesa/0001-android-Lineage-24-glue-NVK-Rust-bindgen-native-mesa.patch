@@ -1,0 +1,135 @@
+From 4faaca38323ba21145aa2ab97aba5be43085973e Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 01:24:54 -0500
+Subject: [PATCH] android: Lineage 24 glue + NVK (Rust, bindgen, native
+ mesa_clc) for orin-lineage
+
+Android.mk: Lineage's mesa3d phony package, iris, lvp_mesa3d.
+mesa3d_cross.mk: Lineage's rpath; meson from prebuilts/mesa-build-dep; mesa_clc/vtn_bindgen2
+from this tree's native build; AOSP rustc + bindgen in the cross file; -Dandroid-strict=false.
+---
+ android/Android.mk      | 14 ++++++++++++--
+ android/mesa3d_cross.mk | 19 +++++++++++++++++--
+ 2 files changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/android/Android.mk b/android/Android.mk
+index aaddb17a8a4..bc82d1a280e 100644
+--- a/android/Android.mk
++++ b/android/Android.mk
+@@ -50,7 +50,7 @@ MESA_VK_LIB_SUFFIX_freedreno := freedreno
+ MESA_VK_LIB_SUFFIX_broadcom := broadcom
+ MESA_VK_LIB_SUFFIX_panfrost := panfrost
+ MESA_VK_LIB_SUFFIX_virtio := virtio
+-MESA_VK_LIB_SUFFIX_swrast := lvp
++MESA_VK_LIB_SUFFIX_swrast := lvp_mesa3d
+ 
+ include $(CLEAR_VARS)
+ 
+@@ -75,7 +75,7 @@ LOCAL_SHARED_LIBRARIES += libvulkan
+ MESON_GEN_PKGCONFIGS += vulkan
+ endif
+ 
+-ifneq ($(filter i915,$(BOARD_MESA3D_GALLIUM_DRIVERS)),)
++ifneq ($(filter i915 iris,$(BOARD_MESA3D_GALLIUM_DRIVERS)),)
+ LOCAL_SHARED_LIBRARIES += libdrm_intel
+ MESON_GEN_PKGCONFIGS += libdrm_intel:$(LIBDRM_VERSION)
+ endif
+@@ -152,11 +152,15 @@ endif
+ 
+ #-------------------------------------------------------------------------------
+ 
++MESA3D_LIBS :=
++
+ # $1: name
+ # $2: subdir
+ # $3: source prebuilt
+ # $4: export headers
+ define mesa3d-lib
++MESA3D_LIBS += $1
++
+ include $(CLEAR_VARS)
+ LOCAL_MODULE_CLASS := SHARED_LIBRARIES
+ LOCAL_MODULE := $1
+@@ -209,6 +213,12 @@ $(eval $(call mesa3d-lib,$(MESA_LIBGBM_NAME),,MESA3D_LIBGBM_BIN,$(MESA3D_TOP)/sr
+ $(eval $(call mesa3d-lib,dri_gbm,,MESA3D_DRI_GBM_BIN))
+ endif
+ 
++include $(CLEAR_VARS)
++LOCAL_MODULE := mesa3d
++LOCAL_MODULE_TAGS := optional
++LOCAL_REQUIRED_MODULES := $(MESA3D_LIBS)
++include $(BUILD_PHONY_PACKAGE)
++
+ #-------------------------------------------------------------------------------
+ 
+ endif
+diff --git a/android/mesa3d_cross.mk b/android/mesa3d_cross.mk
+index 46253ee2e95..8879ac8bd48 100644
+--- a/android/mesa3d_cross.mk
++++ b/android/mesa3d_cross.mk
+@@ -24,6 +24,15 @@
+ MY_PATH := $(call my-dir)
+ 
+ AOSP_ABSOLUTE_PATH := $(realpath .)
++
++# orin-lineage: NVK needs Rust (NAK), bindgen, and mesa_clc/vtn_bindgen2 from THIS Mesa tree (the
++# prebuilts/mesa-build-dep ones are Lineage's 26.2 build; their output must match the tree being built).
++# MESA3D_NATIVE_TOOLS = native build of this tree (notes/scripts/build-mesa.sh native). Rust/bindgen: AOSP prebuilts.
++MESA3D_NATIVE_TOOLS ?= $(abspath $(AOSP_ABSOLUTE_PATH)/../../tools/mesa-native/bin)
++MESA3D_RUST_BIN := $(AOSP_ABSOLUTE_PATH)/prebuilts/rust-toolchain/linux-x86/1.93.1/bin
++MESA3D_RUSTC := $(MESA3D_RUST_BIN)/rustc
++MESA3D_BINDGEN := $(AOSP_ABSOLUTE_PATH)/prebuilts/clang-tools/linux-x86/bin/bindgen
++MESA3D_HOST_PATH := $(MESA3D_NATIVE_TOOLS):$(MESA3D_RUST_BIN):$(AOSP_ABSOLUTE_PATH)/prebuilts/mesa-build-dep/bin:$(dir $(MESA3D_BINDGEN))
+ define relative-to-absolute
+ $(if $(patsubst /%,,$1),$(AOSP_ABSOLUTE_PATH)/$1,$1)
+ endef
+@@ -83,7 +92,7 @@ MESA3D_GLES_BINS := \
+     $($(M_TARGET_PREFIX)MESA3D_LIBGLESV2_BIN) \
+ 
+ MESON_GEN_NINJA := \
+-	cd $(MESON_OUT_DIR) && PATH=/usr/bin:/usr/local/bin:$$PATH meson ./build     \
++	cd $(MESON_OUT_DIR) && PATH=$(MESA3D_HOST_PATH):/usr/bin:/usr/local/bin:$$PATH meson ./build \
+ 	--cross-file $(call relative-to-absolute,$(MESON_GEN_DIR))/aosp_cross        \
+ 	--buildtype=release                                                          \
+ 	-Dplatforms=android                                                          \
+@@ -98,9 +107,10 @@ MESON_GEN_NINJA := \
+ 	-Dcpp_rtti=false                                                             \
+ 	-Dlmsensors=disabled                                                         \
+ 	-Dandroid-libbacktrace=disabled                                              \
++	-Dandroid-strict=false                                                      \
+ 	$(BOARD_MESA3D_MESON_ARGS)                                                   \
+ 
+-MESON_BUILD := PATH=/usr/bin:/bin:/sbin:$$PATH ninja -C $(MESON_OUT_DIR)/build
++MESON_BUILD := PATH=$(MESA3D_HOST_PATH):/usr/bin:/bin:/sbin:$$PATH ninja -C $(MESON_OUT_DIR)/build
+ 
+ $(MESON_GEN_FILES_TARGET): MESON_CPU_FAMILY := $(subst arm64,aarch64,$(TARGET_$(M_TARGET_PREFIX)ARCH))
+ 
+@@ -158,6 +168,7 @@ $(MESON_GEN_FILES_TARGET): PRIVATE_TARGET_CRTEND_SO_O := $(my_target_crtend_so_o
+ define m-lld-flags
+   -Wl,-e,main \
+   -nostdlib -Wl,--gc-sections \
++  -Wl,-rpath,\$$ORIGIN \
+   $(PRIVATE_TARGET_CRTBEGIN_SO_O) \
+   $(PRIVATE_ALL_OBJECTS) \
+   -Wl,--whole-archive \
+@@ -252,6 +263,8 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
+ 		"c_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                          \
+ 		"cpp_link_args = [$(foreach flag, $(m-lld-flags-cleaned),'$(flag)',)'']\n"                                        \
+ 		"needs_exe_wrapper = true\n"                                                                                      \
++		"bindgen_clang_arguments = ['--target=$(MESON_CPU_FAMILY)-linux-android$(PLATFORM_SDK_VERSION)', '-nostdlibinc', \
++                             $(foreach inc,$(nospace-includes),'$(call abs-include,$(inc))', )]\n" \
+ 		"[binaries]\n"                                                                                                    \
+ 		"ar = '$(AOSP_ABSOLUTE_PATH)/$($($(M_TARGET_PREFIX))TARGET_AR)'\n"                                                \
+ 		"c = [$(foreach arg,$(PRIVATE_CC),'$(subst prebuilts/,$(AOSP_ABSOLUTE_PATH)/prebuilts/,$(arg))',)'']\n"           \
+@@ -260,6 +273,8 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
+ 		"cpp_ld = 'lld'\n\n"                                                                                              \
+ 		"pkgconfig = ['env', 'PKG_CONFIG_LIBDIR=' + '$(call relative-to-absolute,$(MESON_GEN_DIR))', '/usr/bin/pkg-config']\n\n" \
+ 		"llvm-config = '/dev/null'\n"                                                                                     \
++		"rust = ['$(MESA3D_RUSTC)', '--target', '$(MESON_CPU_FAMILY)-linux-android']\n"                                \
++		"bindgen = '$(MESA3D_BINDGEN)'\n"                                                                              \
+ 		"[host_machine]\n"                                                                                                \
+ 		"system = 'android'\n"                                                                                              \
+ 		"cpu_family = '$(MESON_CPU_FAMILY)'\n"                                                                            \
+-- 
+2.56.1
+
