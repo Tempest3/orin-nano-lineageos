@@ -18,11 +18,16 @@ PATCHES=$PROJ/orin-lineage/patches/mesa
 if [ -f "$DST/.git" ] && grep -q "$MESA/.git/worktrees" "$DST/.git"; then
   echo "external/mesa is already our worktree ($(git -C "$DST" log --oneline -1 | cut -c1-70))"
 else
-  [ -e "$ORIG" ] && { echo "$ORIG exists but external/mesa is not our worktree: check by hand"; exit 1; }
-  echo "moving Lineage's external/mesa ($(cat "$DST/VERSION")) to $ORIG"
-  mv "$DST" "$ORIG"
-  if git -C "$MESA" worktree list | grep -q "\[$BR\]"; then
-    git -C "$MESA" worktree move "$(git -C "$MESA" worktree list | awk -v b="[$BR]" '$3 == b {print $1}')" "$DST"
+  if [ -e "$DST" ]; then
+    [ -e "$ORIG" ] && { echo "$ORIG exists but external/mesa is not our worktree: check by hand"; exit 1; }
+    echo "moving Lineage's external/mesa ($(cat "$DST/VERSION")) to $ORIG"
+    mv "$DST" "$ORIG"
+  fi
+  # The Lineage tree is on another filesystem (SSD): worktree move can't cross it → remove + re-add (branch kept).
+  old=$(git -C "$MESA" worktree list | awk -v b="[$BR]" '$3 == b {print $1}')
+  [ -n "$old" ] && git -C "$MESA" worktree remove "$old"
+  if git -C "$MESA" rev-parse -q --verify "refs/heads/$BR" >/dev/null; then
+    git -C "$MESA" worktree add "$DST" "$BR"
   else
     git -C "$MESA" worktree add -b "$BR" "$DST" "$BASE"
     git -C "$DST" -c user.name=tempest3 -c user.email=konrad_f22@hotmail.com am -q "$PATCHES"/*.patch
