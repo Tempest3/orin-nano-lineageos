@@ -7,10 +7,13 @@
 # function pointer faults (boot 3: "CFI failure at nvkms_call_rm ... target: rm_kernel_rmapi_op ... [nvidia]",
 # rm_ops.op points into nv-kernel.o). Same flags as common/Makefile + arch/arm64/Makefile for this config:
 # CONFIG_CFI + CFI_ICALL_NORMALIZE_INTEGERS (kCFI type hashes), ARM64_BTI_KERNEL + PTR_AUTH_KERNEL (BTI landing
-# pads, PAC), SHADOW_CALL_STACK (utils/Makefiles already pass -ffixed-x18). No call-ops ftrace (no patchable
-# prefix), FUNCTION_ALIGNMENT_4B. utils.mk appends EXTRA_CFLAGS to the cores' CFLAGS.
+# pads, PAC). NOT -fsanitize=shadow-call-stack: this GKI has DYNAMIC_SCS, so the kernel itself is built without it
+# and only patches PAC into SCS at boot on CPUs without PAC. Orin has PAC → no shadow stacks are set up, x18 is not
+# maintained, and statically SCS-instrumented code faults on `str x30, [x18], #8` (boot 16: NULL deref in
+# rm_run_rc_callback from the RC timer softirq, x18 = 0). utils/Makefiles already pass -ffixed-x18.
+# No call-ops ftrace (no patchable prefix), FUNCTION_ALIGNMENT_4B. utils.mk appends EXTRA_CFLAGS to the cores' CFLAGS.
 nvd_core_hardening := -fsanitize=kcfi -fsanitize-cfi-icall-experimental-normalize-integers \
-  -mbranch-protection=pac-ret+bti -fsanitize=shadow-call-stack
+  -mbranch-protection=pac-ret+bti
 # ...but no kCFI checks inside the cores themselves (kcfi-core-ignorelist.txt; CURDIR = this nvdisplay dir):
 nvd_core_hardening += -fsanitize-ignorelist=$(CURDIR)/kcfi-core-ignorelist.txt
 nvd_core_vars := TARGET_ARCH=aarch64 CC="clang --target=aarch64-linux-gnu" CXX="clang++ --target=aarch64-linux-gnu" \
