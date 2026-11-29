@@ -1,7 +1,7 @@
 From c489610ee8695b00449e5c3e1810442f8294b384 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 10:51:45 -0500
-Subject: [PATCH 13/15] zink: Android: load the Vulkan ICD directly when
+Subject: [PATCH 13/16] zink: Android: load the Vulkan ICD directly when
  libvulkan.so isn't loadable
 
 A vendor APEX (the minigbm_upstream allocator) can't dlopen the LLNDK Vulkan loader: soong only puts linked

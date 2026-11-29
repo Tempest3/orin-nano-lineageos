@@ -1,7 +1,7 @@
 From 59cab5ca8b2643c5bdb5e6aa2833cc0843438f2b Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:05:23 -0500
-Subject: [PATCH 02/15] android: rust panic=abort (AOSP std) and the armv7
+Subject: [PATCH 02/16] android: rust panic=abort (AOSP std) and the armv7
  triple for the 32-bit build
 
 ---

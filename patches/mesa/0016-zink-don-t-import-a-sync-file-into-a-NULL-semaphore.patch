@@ -1,0 +1,34 @@
+From d90bed0538c0e5f133ae1627069ef493217cd8b7 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 16:23:37 -0500
+Subject: [PATCH 16/16] zink: don't import a sync file into a NULL semaphore
+
+zink_create_exportable_semaphore() returns VK_NULL_HANDLE when the driver cannot create SYNC_FD semaphores;
+zink_screen_export_dmabuf_semaphore then passed it to vkImportSemaphoreFdKHR (NVK: NULL deref). Skip instead.
+orin-lineage boot 29 (SurfaceFlinger crash loop).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
+---
+ src/gallium/drivers/zink/zink_screen.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index abb3e6e8b7e..353eb897351 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -2625,6 +2625,11 @@ zink_screen_export_dmabuf_semaphore(struct zink_screen *screen, struct zink_reso
+    }
+ 
+    sem = zink_create_exportable_semaphore(screen);
++   if (unlikely(sem == VK_NULL_HANDLE)) {
++      /* driver cannot create SYNC_FD semaphores: skip implicit sync instead of passing NULL to the import */
++      close(export.fd);
++      return VK_NULL_HANDLE;
++   }
+ 
+    const VkImportSemaphoreFdInfoKHR sdi = {
+       .sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR,
+-- 
+2.56.1
+

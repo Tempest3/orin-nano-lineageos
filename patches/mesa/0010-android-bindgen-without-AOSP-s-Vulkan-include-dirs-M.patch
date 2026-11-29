@@ -1,7 +1,7 @@
 From 595ecf96147e66129b32ab84366700caadea33b5 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:39:23 -0500
-Subject: [PATCH 10/15] android: bindgen without AOSP's Vulkan include dirs
+Subject: [PATCH 10/16] android: bindgen without AOSP's Vulkan include dirs
  (Mesa's newer headers)
 
 ---

@@ -1,7 +1,7 @@
 From 4faaca38323ba21145aa2ab97aba5be43085973e Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 01:24:54 -0500
-Subject: [PATCH 01/15] android: Lineage 24 glue + NVK (Rust, bindgen, native
+Subject: [PATCH 01/16] android: Lineage 24 glue + NVK (Rust, bindgen, native
  mesa_clc) for orin-lineage
 
 Android.mk: Lineage's mesa3d phony package, iris, lvp_mesa3d.

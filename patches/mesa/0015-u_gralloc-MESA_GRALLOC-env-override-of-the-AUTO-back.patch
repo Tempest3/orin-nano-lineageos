@@ -1,7 +1,7 @@
 From a20b97b596d7df92a1931d221d2b8edabd6f5404 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 16:01:35 -0500
-Subject: [PATCH 15/15] u_gralloc: MESA_GRALLOC env override of the AUTO
+Subject: [PATCH 15/16] u_gralloc: MESA_GRALLOC env override of the AUTO
  backend
 
 Inside the Android gralloc allocator service (minigbm gbm_mesa -> zink -> NVK), the IMapper backend's
