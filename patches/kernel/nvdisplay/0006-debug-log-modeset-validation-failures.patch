@@ -1,0 +1,57 @@
+DEBUG (bring-up only): log why nvidia-drm atomic checks fail
+
+nvidia-drm turns NVKMS validation failures into a bare -EINVAL and kapi debug logging is compiled out of release
+builds. Print kapi debug messages as INFO and one line per failing nvidia-drm check. Boot 23: drm_hwcomposer modeset
+-> "atomic driver check failed: -22". Drop once the display works. orin-lineage.
+---
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-crtc.c b/kernel-open/nvidia-drm/nvidia-drm-crtc.c
+index 8a6d3cd..7d2dab5 100644
+--- a/kernel-open/nvidia-drm/nvidia-drm-crtc.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-crtc.c
+@@ -1185,6 +1185,7 @@ plane_req_config_update(struct drm_plane *plane,
+ 
+     req_config->config.surface = to_nv_framebuffer(plane_state->fb)->pSurface;
+     if (req_config->config.surface == NULL) {
++        pr_info_ratelimited("nvidia-drm: orin-dbg: plane %d: FB %d has no NVKMS surface\n", plane->base.id, plane_state->fb->base.id);
+         return -EINVAL;
+     }
+ 
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-modeset.c b/kernel-open/nvidia-drm/nvidia-drm-modeset.c
+index 342821c..66cf3e7 100644
+--- a/kernel-open/nvidia-drm/nvidia-drm-modeset.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-modeset.c
+@@ -557,11 +557,14 @@ int nv_drm_atomic_check(struct drm_device *dev,
+     }
+ 
+     if ((ret = drm_atomic_helper_check(dev, state)) != 0) {
++        pr_info_ratelimited("nvidia-drm: orin-dbg: drm_atomic_helper_check (plane/crtc checks) failed: %d\n", ret);
+         goto done;
+     }
+ 
+     ret = nv_drm_atomic_apply_modeset_config(dev,
+                                              state, false /* commit */);
++    if (ret != 0)
++        pr_info_ratelimited("nvidia-drm: orin-dbg: NVKMS modeset validation (test-only apply) failed: %d\n", ret);
+ 
+ done:
+     return ret;
+diff --git a/src/nvidia-modeset/kapi/include/nvkms-kapi-internal.h b/src/nvidia-modeset/kapi/include/nvkms-kapi-internal.h
+index 9e72457..6c1981a 100644
+--- a/src/nvidia-modeset/kapi/include/nvkms-kapi-internal.h
++++ b/src/nvidia-modeset/kapi/include/nvkms-kapi-internal.h
+@@ -36,11 +36,13 @@
+ 
+ //XXX Decouple functions like nvEvoLog used for logging from NVKMS
+ 
++/* orin-lineage: kapi debug messages (error paths: SET_MODE per-head status, surface/memory failures) are
++ * compiled out of release builds; print them as INFO. */
+ #define nvKmsKapiLogDebug(__format...) \
+-    nvEvoLogDebug(EVO_LOG_INFO, "[kapi] "__format)
++    nvEvoLog(EVO_LOG_INFO, "[kapi] "__format)
+ 
+ #define nvKmsKapiLogDeviceDebug(__device, __format, ...)          \
+-    nvEvoLogDebug(EVO_LOG_INFO, "[kapi][GPU Id 0x%08x] "__format, \
++    nvEvoLog(EVO_LOG_INFO, "[kapi][GPU Id 0x%08x] "__format, \
+                   device->gpuId, ##__VA_ARGS__)
+ 
+ /*
