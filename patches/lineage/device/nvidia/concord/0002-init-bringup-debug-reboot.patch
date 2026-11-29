@@ -5,27 +5,28 @@ is under timeout; the reboot timer doesn't depend on the dump loop. Shell $ esca
 service never started: init refused '$i' as deprecated property syntax).
 
 --- a/initfiles/init.concord.rc	2026-11-28 21:21:19.207489360 -0500
-+++ b/initfiles/init.concord.rc	2026-11-28 21:21:40.685804927 -0500
-@@ -27,3 +27,31 @@
++++ b/initfiles/init.concord.rc	2026-11-28 21:54:19.574897201 -0500
+@@ -27,3 +27,32 @@
      write /dev/cpuset/background/cpus 0-7
      write /dev/cpuset/system-background/cpus 0-7
      write /dev/cpuset/top-app/cpus 0-7
 +
 +# orin-lineage bring-up (no serial console, no display). Remove once the device is usable.
 +# Shell "$" is written "$$": init expands $x / ${x} as properties and refuses the whole service otherwise (boot 8).
-+# orin_debug_dump: every 60 s CPU/memory clocks, load, PSI, the busiest and the stuck (D) processes, into the kernel
++# orin_debug_dump: at ~25 s, then every 60 s: CPU/memory clocks, DCE/display IRQ counts, disp power domain, load, PSI, the busiest and the stuck (D) processes, into the kernel
 +#   log AND /metadata/orin_dbg.log (synced, so it survives a power cut; Ubuntu reads it from the NVMe metadata
 +#   partition). Every read is under `timeout`, so a hung sysfs/debugfs file can't stop the loop.
-+# orin_debug_reboot: separate timer. After 600 s: properties + logcat tail (also under timeout), then sysrq reboot;
++# orin_debug_reboot: separate timer. After 600 s: properties, full logcat to /metadata/orin_logcat.txt (+ tail to
++#   kmsg), then sysrq reboot;
 +#   the kernel log survives the warm reboot in ramoops (/sys/fs/pstore on Ubuntu).
-+service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $$f; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 60; { echo orin_dbg t=$$i emc=$$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $$f; sync; done"
++service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $$f; sleep 10; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do { echo orin_dbg t=$$i emc=$$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; timeout 5 grep -iE 'dce|display' /proc/interrupts | sed 's/^/orin_dbg irq: /'; timeout 5 grep -A3 '^disp ' /sys/kernel/debug/pm_genpd/pm_genpd_summary | sed 's/^/orin_dbg genpd: /'; } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $$f; sync; sleep 50; done"
 +    user root
 +    group root log
 +    seclabel u:r:su:s0
 +    oneshot
 +    disabled
 +
-+service orin_debug_reboot /system/bin/sh -c "sleep 600; echo orin_debug_reboot: dumping state > /dev/kmsg; timeout 20 getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; timeout 30 logcat -d -b all -v brief 2>&1 | tail -n 400 | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
++service orin_debug_reboot /system/bin/sh -c "sleep 600; echo orin_debug_reboot: dumping state > /dev/kmsg; timeout 20 getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; timeout 30 logcat -d -b all -v threadtime > /metadata/orin_logcat.txt 2>&1; sync; tail -n 300 /metadata/orin_logcat.txt | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
 +    user root
 +    group root log
 +    seclabel u:r:su:s0

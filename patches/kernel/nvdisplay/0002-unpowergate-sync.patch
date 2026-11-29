@@ -1,0 +1,27 @@
+nv-platform-pm: unpowergate synchronously (pm_runtime_get_sync)
+
+pm_runtime_get() only queues the resume; DCE then reads display registers before the disp power domain is up
+(Android: dce-fabric TIMEOUT_ERR @0x1380c01c, 'Cannot initialize DCE firmware RM').
+
+--- a/kernel-open/nvidia/nv-platform-pm.c	2026-11-28 21:54:00.351844583 -0500
++++ b/kernel-open/nvidia/nv-platform-pm.c	2026-11-28 21:54:00.352368679 -0500
+@@ -57,7 +57,18 @@
+     nv_linux_state_t *nvl = NV_GET_NVL_FROM_NV_STATE(nv);
+     NvS32 ret             = -EBUSY;
+ 
+-    ret = pm_runtime_get(nvl->dev);
++    /*
++     * orin-lineage: wait for the resume. pm_runtime_get() only queues it, and RM then has DCE program the display
++     * block at once; if the "disp" power domain is still off (Android: HDMI audio, the domain's other device, binds
++     * ~20 s later), DCE's register reads time out on the fabric and DCE firmware RM init fails. On L4T the audio
++     * device keeps the domain on, which hides the race.
++     */
++    ret = pm_runtime_get_sync(nvl->dev);
++    nv_printf(NV_DBG_ERRORS, "NVRM: display unpowergate (sync): %d\n", ret);
++    if (ret < 0)
++    {
++        pm_runtime_put_noidle(nvl->dev);
++    }
+ 
+     if (ret == 1)
+     {
