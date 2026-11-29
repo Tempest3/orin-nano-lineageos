@@ -1,7 +1,7 @@
 From c201584ef2660885acedb64f1697908520160fff Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 02:09:20 -0500
-Subject: [PATCH 04/14] android: skip meson compiler sanity checks (rust exe
+Subject: [PATCH 04/15] android: skip meson compiler sanity checks (rust exe
  link has no sysroot in AOSP)
 
 ---

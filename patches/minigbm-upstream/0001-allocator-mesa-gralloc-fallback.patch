@@ -1,0 +1,13 @@
+diff --git a/cros_gralloc/aidl/allocator.minigbm_upstream.rc b/cros_gralloc/aidl/allocator.minigbm_upstream.rc
+index a6d0290..8077a40 100644
+--- a/cros_gralloc/aidl/allocator.minigbm_upstream.rc
++++ b/cros_gralloc/aidl/allocator.minigbm_upstream.rc
+@@ -1,5 +1,8 @@
+ service vendor.graphics.allocator.minigbm_upstream /vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm_upstream
+     class hal animation
++    # orin-lineage: Mesa (gbm_mesa -> zink -> NVK) must not use the IMapper u_gralloc backend in the allocator
++    # itself (GraphicBufferMapper cannot reach this service from its own process -> abort). Mesa patch 0015.
++    setenv MESA_GRALLOC fallback
+     user system
+     group graphics drmrpc
+     capabilities SYS_NICE

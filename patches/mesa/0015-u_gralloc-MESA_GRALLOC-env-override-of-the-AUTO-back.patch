@@ -1,0 +1,49 @@
+From a20b97b596d7df92a1931d221d2b8edabd6f5404 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Sun, 29 Nov 2026 16:01:35 -0500
+Subject: [PATCH 15/15] u_gralloc: MESA_GRALLOC env override of the AUTO
+ backend
+
+Inside the Android gralloc allocator service (minigbm gbm_mesa -> zink -> NVK), the IMapper backend's
+GraphicBufferMapper cannot get the allocator service from its own process and aborts ('gralloc-mapper is
+missing'). Let the service force the fallback backend. orin-lineage boot 28.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
+---
+ src/util/u_gralloc/u_gralloc.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/util/u_gralloc/u_gralloc.c b/src/util/u_gralloc/u_gralloc.c
+index 960986fb89e..4f6d9685e49 100644
+--- a/src/util/u_gralloc/u_gralloc.c
++++ b/src/util/u_gralloc/u_gralloc.c
+@@ -9,6 +9,8 @@
+ 
+ #include <assert.h>
+ #include <errno.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ #include "drm-uapi/drm_fourcc.h"
+ #include "util/log.h"
+@@ -43,6 +45,16 @@ u_gralloc_create(enum u_gralloc_type type)
+ {
+    struct u_gralloc *out_gralloc = NULL;
+ 
++   /* MESA_GRALLOC=fallback|libdrm overrides AUTO. Needed inside the gralloc allocator service itself: the IMapper
++    * backend's GraphicBufferMapper cannot reach the allocator from its own process and aborts it. */
++   if (type == U_GRALLOC_TYPE_AUTO) {
++      const char *force = getenv("MESA_GRALLOC");
++      if (force && !strcmp(force, "fallback"))
++         type = U_GRALLOC_TYPE_FALLBACK;
++      else if (force && !strcmp(force, "libdrm"))
++         type = U_GRALLOC_TYPE_LIBDRM;
++   }
++
+    simple_mtx_lock(&u_gralloc_mutex);
+ 
+    if (u_gralloc_cache[type].u_gralloc != NULL) {
+-- 
+2.56.1
+

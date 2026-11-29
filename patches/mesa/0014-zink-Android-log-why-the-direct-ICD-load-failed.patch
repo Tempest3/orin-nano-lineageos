@@ -1,7 +1,7 @@
 From ed2fffb3225f3e42966e7c3e6335f1e117815cc2 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 12:56:26 -0500
-Subject: [PATCH 14/14] zink: Android: log why the direct ICD load failed
+Subject: [PATCH 14/15] zink: Android: log why the direct ICD load failed
 
 ---
  src/gallium/drivers/zink/zink_screen.c | 2 ++
