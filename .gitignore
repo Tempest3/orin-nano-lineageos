@@ -1,1 +1,3 @@
 __pycache__/
+# Local adb public key of the build host (installed via PRODUCT_ADB_KEYS). Never commit it.
+device/nvidia/orin_nano/security/adb_keys

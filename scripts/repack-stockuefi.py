@@ -25,7 +25,9 @@ PAGE = 4096  # fixed page size of boot/vendor_boot v3+
 
 # ANDROID_BOOTARGS from hardware/nvidia/t23x/nv-public/include/platforms/dt-bindings/tegra234-android-bootargs.h
 BASE_CMDLINE = ("bootconfig console=ttyTCU0,115200 rootfstype=ext4 mminit_loglevel=4 loop.max_part=7 "
-                "firmware_class.path=/vendor/firmware")
+                "firmware_class.path=/vendor/firmware rtw88_pci.disable_aspm=1")
+# rtw88_pci.disable_aspm=1: the M.2 RTL8822CE (rtw88) wedged after a Passpoint ANQP off-channel query in boot 38
+# (every scan EBUSY, connects time out) with 302 correctable PCIe RxErr on its link; ASPM is its known weak spot.
 # Bring-up without a serial console: reboot 10 s after a kernel panic (instead of hanging) so the log survives in
 # RAM (ramoops_carveout in the L4T DTB, CONFIG_PSTORE_RAM=y) and the next boot (Ubuntu on the SD, BootNext was
 # used up) can read it from /sys/fs/pstore. A power cut loses it.
@@ -59,7 +61,7 @@ BOOTCONFIG = {
     "androidboot.vbmeta.device_state": "unlocked",
     # bring-up: seconds until the debug service (concord rc patch 0002) dumps state and reboots. 180 while the
     # failure being debugged is in the first minute; raise it to look at later boot stages.
-    "androidboot.orin_dbg_reboot": "300",
+    "androidboot.orin_dbg_reboot": "900",
 }
 
 

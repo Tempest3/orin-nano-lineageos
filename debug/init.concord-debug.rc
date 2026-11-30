@@ -66,6 +66,17 @@ service orin_debug_screencap /system/bin/sh -c "sleep 15; mount -t debugfs debug
 on property:sys.boot_completed=1
     start orin_debug_screencap
     start orin_debug_awake
+    start orin_debug_adb
+
+# orin_debug_adb: adb over Ethernet (tcp 5555). The host key comes from PRODUCT_ADB_KEYS
+#   (device/nvidia/orin_nano/security/adb_keys: local only, gitignored, never committed).
+#   Host: src/lineage/out/host/linux-x86/bin/adb connect <jetson-ip>:5555. Debug only: drop with the other services.
+service orin_debug_adb /system/bin/sh -c "setprop service.adb.tcp.port 5555; setprop ctl.restart adbd; echo orin_debug_adb: adbd on tcp 5555 > /dev/kmsg"
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
 
 # orin_debug_awake: keep the screen on (the 60 s screen-off timeout blanks the monitor before anyone can look).
 service orin_debug_awake /system/bin/sh -c "svc power stayon true; settings put system screen_off_timeout 1800000; echo orin_debug_awake: stayon set > /dev/kmsg"
@@ -74,7 +85,3 @@ service orin_debug_awake /system/bin/sh -c "svc power stayon true; settings put 
     seclabel u:r:su:s0
     oneshot
     disabled
-
-# Boot 34 experiment: no hwc overlay planes → everything composed by the GPU into the primary plane.
-on init
-    setprop ro.vendor.hwc.use_overlay_planes 0
