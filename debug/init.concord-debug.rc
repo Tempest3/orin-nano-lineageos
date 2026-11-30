@@ -65,3 +65,16 @@ service orin_debug_screencap /system/bin/sh -c "sleep 15; timeout 30 screencap -
 
 on property:sys.boot_completed=1
     start orin_debug_screencap
+    start orin_debug_awake
+
+# orin_debug_awake: keep the screen on (the 60 s screen-off timeout blanks the monitor before anyone can look).
+service orin_debug_awake /system/bin/sh -c "svc power stayon true; settings put system screen_off_timeout 1800000; echo orin_debug_awake: stayon set > /dev/kmsg"
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+# Boot 34 experiment: no hwc overlay planes → everything composed by the GPU into the primary plane.
+on init
+    setprop ro.vendor.hwc.use_overlay_planes 0
