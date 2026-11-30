@@ -1,0 +1,190 @@
+From 8a3d78dfaa42c9655e5c06449b608a486645d6a5 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Mon, 30 Nov 2026 10:18:44 -0500
+Subject: [PATCH] nvk: DEBUG log ANB imports, linear render copies, and the
+ last pushes on a push_sync failure (orin)
+
+Android loses stderr, so NVK_DEBUG=push_sync/push_dump output is invisible. With push_sync
+(setprop debug.mesa.nvk.debug push_sync) keep the decoded pushes of the last 4 submits and log
+them to logcat (tag MESA, prefix NVKPUSH) on the first failed submit/sync. Also log every ANB
+(swapchain) import layout and the first 64 linear<->tiled-shadow render copies (NVKDBG), to find
+the CE launch error 0x4 (SRC_LINE_EXCEEDS_PITCH) seen with The Tower.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
+---
+ src/nouveau/vulkan/nvk_cmd_copy.c | 24 +++++++++++
+ src/nouveau/vulkan/nvk_image.c    |  9 +++++
+ src/nouveau/vulkan/nvkmd/nvkmd.c  | 67 +++++++++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)
+
+diff --git a/src/nouveau/vulkan/nvk_cmd_copy.c b/src/nouveau/vulkan/nvk_cmd_copy.c
+index 8c57b2a77c9..d2104e69637 100644
+--- a/src/nouveau/vulkan/nvk_cmd_copy.c
++++ b/src/nouveau/vulkan/nvk_cmd_copy.c
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: MIT
+  */
+ #include "nvk_cmd_buffer.h"
++#include "util/log.h"
+ 
+ #include "nvk_buffer.h"
+ #include "nvk_device.h"
+@@ -707,6 +708,29 @@ nvk_linear_render_copy(struct nvk_cmd_buffer *cmd,
+ 
+    assert(src_plane->nil.format.p_format == dst_plane->nil.format.p_format);
+    copy.remap = nouveau_copy_remap_format(src_plane->nil.format.p_format);
++
++   /* orin DEBUG: linear <-> tiled-shadow copy parameters (first 64 calls) */
++   {
++      static int orin_dbg_n;
++      if (orin_dbg_n < 64) {
++         orin_dbg_n++;
++         const struct nil_image_level *sl =
++            &src_plane->nil.levels[iview->vk.base_mip_level];
++         const struct nil_image_level *dl =
++            &dst_plane->nil.levels[iview->vk.base_mip_level];
++         mesa_logw("NVKDBG linear_render_copy to_shadow=%d img %ux%u fmt %d "
++                   "rect %d,%d %ux%u src_stride %u src_gob %d dst_stride %u "
++                   "dst_gob %d extent_el %ux%u",
++                   copy_to_tiled_shadow, image->vk.extent.width,
++                   image->vk.extent.height, image->vk.format,
++                   copy_rect.offset.x, copy_rect.offset.y,
++                   copy_rect.extent.width, copy_rect.extent.height,
++                   (unsigned)sl->row_stride_B, (int)sl->tiling.gob_type,
++                   (unsigned)dl->row_stride_B, (int)dl->tiling.gob_type,
++                   (unsigned)copy.extent_el.width,
++                   (unsigned)copy.extent_el.height);
++      }
++   }
+    nouveau_copy_rect(cmd, &copy,
+                      NV90B5_LAUNCH_DMA_DATA_TRANSFER_TYPE_NON_PIPELINED);
+ }
+diff --git a/src/nouveau/vulkan/nvk_image.c b/src/nouveau/vulkan/nvk_image.c
+index 9c253a0017a..6326641b60e 100644
+--- a/src/nouveau/vulkan/nvk_image.c
++++ b/src/nouveau/vulkan/nvk_image.c
+@@ -13,6 +13,7 @@
+ #include "nvkmd/nvkmd.h"
+ 
+ #include "vk_android.h"
++#include "util/log.h"
+ #include "vk_enum_to_str.h"
+ #include "vk_format.h"
+ #include "nil.h"
+@@ -940,6 +941,14 @@ nvk_image_init(struct nvk_device *dev,
+          explicit_row_stride_B[plane] = eci.pPlaneLayouts[plane].rowPitch;
+          explicit_offsets_B[plane] = eci.pPlaneLayouts[plane].offset;
+       }
++      /* orin DEBUG: swapchain (ANB) import layout */
++      mesa_logw("NVKDBG ANB import %ux%u fmt %d usage 0x%x mod 0x%" PRIx64
++                " planes %u pitch %" PRIu64 " offset %" PRIu64,
++                pCreateInfo->extent.width, pCreateInfo->extent.height,
++                pCreateInfo->format, pCreateInfo->usage,
++                eci.drmFormatModifier, eci.drmFormatModifierPlaneCount,
++                (uint64_t)eci.pPlaneLayouts[0].rowPitch,
++                (uint64_t)eci.pPlaneLayouts[0].offset);
+    }
+ 
+    uint32_t max_alignment_B = 0;
+diff --git a/src/nouveau/vulkan/nvkmd/nvkmd.c b/src/nouveau/vulkan/nvkmd/nvkmd.c
+index b9ea13ce7cd..2dfc79673cb 100644
+--- a/src/nouveau/vulkan/nvkmd/nvkmd.c
++++ b/src/nouveau/vulkan/nvkmd/nvkmd.c
+@@ -10,8 +10,13 @@
+ #include "nv_push.h"
+ #include "util/cache_ops.h"
+ #include "util/u_math.h"
++#include "util/log.h"
++#include "util/simple_mtx.h"
+ 
+ #include <inttypes.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <unistd.h>
+ 
+ static void
+@@ -313,6 +318,62 @@ fail_lookup:
+    nvkmd_mem_unref(mem);
+ }
+ 
++/* orin DEBUG: with push_sync, keep the decoded pushes of the last few submits and log them to logcat
++ * (stderr is lost on Android) when a submit or its sync fails. */
++#define ORIN_DBG_RING 4
++static simple_mtx_t orin_dbg_ring_mtx = SIMPLE_MTX_INITIALIZER;
++static char *orin_dbg_ring[ORIN_DBG_RING];
++static unsigned orin_dbg_ring_head;
++static bool orin_dbg_ring_dumped;
++
++static void
++orin_dbg_ring_record(struct nvkmd_ctx *ctx, struct vk_object_base *log_obj,
++                     uint32_t exec_count, const struct nvkmd_ctx_exec *execs)
++{
++   char *buf = NULL;
++   size_t len = 0;
++   FILE *fp = open_memstream(&buf, &len);
++   if (fp == NULL)
++      return;
++   fprintf(fp, "submit ctx=%p execs=%u\n", (void *)ctx, exec_count);
++   for (uint32_t i = 0; i < exec_count; i++) {
++      fprintf(fp, "exec %u addr=0x%" PRIx64 " size=%u\n", i, execs[i].addr,
++              (unsigned)execs[i].size_B);
++      nvkmd_ctx_exec_dump(ctx->dev, log_obj, fp, &execs[i]);
++   }
++   fclose(fp);
++   simple_mtx_lock(&orin_dbg_ring_mtx);
++   free(orin_dbg_ring[orin_dbg_ring_head]);
++   orin_dbg_ring[orin_dbg_ring_head] = buf;
++   orin_dbg_ring_head = (orin_dbg_ring_head + 1) % ORIN_DBG_RING;
++   simple_mtx_unlock(&orin_dbg_ring_mtx);
++}
++
++static void
++orin_dbg_ring_log(VkResult result)
++{
++   simple_mtx_lock(&orin_dbg_ring_mtx);
++   if (orin_dbg_ring_dumped) {
++      simple_mtx_unlock(&orin_dbg_ring_mtx);
++      return;
++   }
++   orin_dbg_ring_dumped = true;
++   mesa_loge("NVKPUSH submit/sync failed: %d; last %d submits follow (0 = oldest)",
++             result, ORIN_DBG_RING);
++   for (unsigned k = 0; k < ORIN_DBG_RING; k++) {
++      unsigned idx = (orin_dbg_ring_head + k) % ORIN_DBG_RING;
++      char *s = orin_dbg_ring[idx], *save = NULL;
++      if (s == NULL)
++         continue;
++      mesa_loge("NVKPUSH ===== ring entry %u =====", k);
++      for (char *l = strtok_r(s, "\n", &save); l; l = strtok_r(NULL, "\n", &save))
++         mesa_loge("NVKPUSH %s", l);
++      free(s);
++      orin_dbg_ring[idx] = NULL;
++   }
++   simple_mtx_unlock(&orin_dbg_ring_mtx);
++}
++
+ VkResult MUST_CHECK
+ nvkmd_ctx_exec(struct nvkmd_ctx *ctx,
+                struct vk_object_base *log_obj,
+@@ -321,10 +382,16 @@ nvkmd_ctx_exec(struct nvkmd_ctx *ctx,
+ {
+    const bool sync = ctx->dev->pdev->debug_flags & NVK_DEBUG_PUSH_SYNC;
+ 
++   if (sync)
++      orin_dbg_ring_record(ctx, log_obj, exec_count, execs);
++
+    VkResult result = ctx->ops->exec(ctx, log_obj, exec_count, execs);
+    if (result == VK_SUCCESS && sync)
+       result = ctx->ops->sync(ctx, log_obj);
+ 
++   if (sync && result != VK_SUCCESS)
++      orin_dbg_ring_log(result);
++
+    if ((sync && result != VK_SUCCESS) ||
+        (ctx->dev->pdev->debug_flags & NVK_DEBUG_PUSH_DUMP)) {
+       for (uint32_t i = 0; i < exec_count; i++)
+-- 
+2.56.1
+

@@ -1,0 +1,49 @@
+From 6574d916cfc1238002d4c3a25e39b91b103da987 Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Mon, 30 Nov 2026 10:39:16 -0500
+Subject: [PATCH] nvk: set up the tiled shadow for linear Android native
+ buffers too
+
+Android swapchain images are created with VK_IMAGE_TILING_OPTIMAL plus
+VkNativeBufferANDROID; their gralloc modifier (LINEAR with minigbm gbm_mesa
+on nvidia-drm) is applied before the DRM_FORMAT_MODIFIER_EXT branch, so the
+linear_tiled_shadows[] layout was only initialized for DRM-modifier-tiling
+images. Rendering such an image with a depth attachment (so not directly
+linear) used a zero-initialized shadow: the linear<->shadow copy had a source
+row stride of 0 and the copy engine raised launch error 0x4
+(SRC_LINE_EXCEEDS_PITCH), the channel was killed and every later submit and
+present returned VK_ERROR_DEVICE_LOST (Unity games: black screen, crash).
+
+Initialize the shadow for every image whose modifier ends up LINEAR.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
+---
+ src/nouveau/vulkan/nvk_image.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/nouveau/vulkan/nvk_image.c b/src/nouveau/vulkan/nvk_image.c
+index 6326641b60e..171ff1adf21 100644
+--- a/src/nouveau/vulkan/nvk_image.c
++++ b/src/nouveau/vulkan/nvk_image.c
+@@ -1006,7 +1006,17 @@ nvk_image_init(struct nvk_device *dev,
+          }
+          assert(image->vk.drm_format_mod != DRM_FORMAT_MOD_INVALID);
+       }
++   }
+ 
++   /* Linear images that may be rendered to need a tiled shadow layout. This
++    * must also cover Android native buffers (swapchain images): they come in
++    * with VK_IMAGE_TILING_OPTIMAL and the gralloc modifier set above, so the
++    * DRM_FORMAT_MODIFIER_EXT branch never initializes their shadow. Rendering
++    * them with a depth attachment (no direct linear rendering) then copied
++    * from an uninitialized shadow (row stride 0) and the copy engine raised
++    * launch error 0x4 (SRC_LINE_EXCEEDS_PITCH) -> device lost.
++    */
++   {
+       if (image->vk.drm_format_mod == DRM_FORMAT_MOD_LINEAR) {
+          for (uint8_t plane = 0; plane < image->plane_count; plane++) {
+             VkFormat format = ycbcr_info ?
+-- 
+2.56.1
+
