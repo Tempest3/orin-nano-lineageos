@@ -1,0 +1,90 @@
+From 8adb0613312e782e41358221cc20a1850fbb5d5f Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Mon, 30 Nov 2026 11:39:05 -0500
+Subject: [PATCH] nvk/nvgpu: bound the CPU wait on foreign sync_file imports
+ and describe the fence
+
+nvkmd_nvgpu_sync_import_sync_file() waits on the CPU for sync_files that
+are not a single host1x syncpoint, with no timeout. SurfaceFlinger's
+RenderEngine (Skia GL on zink) imports layer fences through
+zink_create_fence_fd -> vkImportSemaphoreFdKHR; a fence that only signals
+after SurfaceFlinger's next commit deadlocked it forever (frozen screen,
+Android otherwise alive). Wait at most 100 ms, then treat the import as
+signalled, and log the fence's driver/timeline names (first 20 waits and
+every timeout) so the producer can be identified.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
+---
+ .../vulkan/nvkmd/nvgpu/nvkmd_nvgpu_sync.c     | 43 +++++++++++++++++--
+ 1 file changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/src/nouveau/vulkan/nvkmd/nvgpu/nvkmd_nvgpu_sync.c b/src/nouveau/vulkan/nvkmd/nvgpu/nvkmd_nvgpu_sync.c
+index d5e79436abf..f5d09451eda 100644
+--- a/src/nouveau/vulkan/nvkmd/nvgpu/nvkmd_nvgpu_sync.c
++++ b/src/nouveau/vulkan/nvkmd/nvgpu/nvkmd_nvgpu_sync.c
+@@ -5,6 +5,12 @@
+ #include "vk_sync.h"
+ 
+ #include "util/u_debug.h"
++#include "util/log.h"
++#include "util/macros.h"
++#include "util/os_time.h"
++
++#include <inttypes.h>
++#include <linux/sync_file.h>
+ 
+ #include "drm-uapi/tegra_drm.h"
+ #include "drm-uapi/host1x-fence.h"
+@@ -268,14 +274,45 @@ nvkmd_nvgpu_sync_import_sync_file(struct vk_device *device,
+    }
+ 
+    /* Not syncpoint-backed (other driver) or several fences: wait on the CPU.
+-    * Correct but synchronous; good enough until a real case shows up.
++    * Correct but synchronous. The wait must be bounded: a fence that only
++    * signals after the caller makes progress (e.g. a display fence that
++    * SurfaceFlinger's next commit releases) deadlocked SurfaceFlinger's
++    * RenderEngine here forever (orin boot 46). After the timeout the import is
++    * treated as signalled (worst case a torn frame instead of a frozen screen)
++    * and the fence is described in logcat so the real producer can be fixed.
+     */
+    struct pollfd pfd = { .fd = sync_file, .events = POLLIN };
++   const int64_t timeout_ms = 100;
++   int64_t start = os_time_get_nano();
+    int ret;
+    do {
+-      ret = poll(&pfd, 1, -1);
++      int64_t left = timeout_ms - (os_time_get_nano() - start) / 1000000;
++      ret = poll(&pfd, 1, left > 0 ? (int)left : 0);
+    } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
+-   if (ret != 1)
++
++   static int orin_dbg_logged;
++   if (ret != 1 || orin_dbg_logged < 20) {
++      struct sync_fence_info finfo[4] = {0};
++      struct sync_file_info info = {
++         .num_fences = ARRAY_SIZE(finfo),
++         .sync_fence_info = (uintptr_t)finfo,
++      };
++      bool have_info = ioctl(sync_file, SYNC_IOC_FILE_INFO, &info) == 0;
++      orin_dbg_logged++;
++      mesa_logw("nvgpu: CPU wait on a foreign sync_file (%s after %" PRId64 " ms): "
++                "%u fence(s)%s%s/%s status %d%s%s/%s",
++                ret == 1 ? "signalled" : "TIMED OUT",
++                (os_time_get_nano() - start) / 1000000,
++                have_info ? info.num_fences : 0,
++                have_info && info.num_fences > 0 ? " [0] " : "",
++                have_info && info.num_fences > 0 ? finfo[0].driver_name : "",
++                have_info && info.num_fences > 0 ? finfo[0].obj_name : "",
++                have_info && info.num_fences > 0 ? finfo[0].status : 0,
++                have_info && info.num_fences > 1 ? " [1] " : "",
++                have_info && info.num_fences > 1 ? finfo[1].driver_name : "",
++                have_info && info.num_fences > 1 ? finfo[1].obj_name : "");
++   }
++   if (ret == -1)
+       return vk_errorf(device, VK_ERROR_UNKNOWN,
+                        "waiting on imported sync file failed: %m");
+ 
+-- 
+2.56.1
+

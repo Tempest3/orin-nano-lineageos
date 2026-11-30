@@ -1,0 +1,115 @@
+diff --git a/gbm_mesa_driver/gbm_mesa_internals.cpp b/gbm_mesa_driver/gbm_mesa_internals.cpp
+index 6be2a03..60a58ce 100644
+--- a/gbm_mesa_driver/gbm_mesa_internals.cpp
++++ b/gbm_mesa_driver/gbm_mesa_internals.cpp
+@@ -366,6 +366,10 @@ int gbm_mesa_bo_create(struct bo *bo, uint32_t width, uint32_t height, uint32_t
+ 		.force_linear = (use_flags & BO_USE_SW_MASK) != 0,
+ 		.needs_map_stride = (use_flags & BO_USE_SW_MASK) != 0,
+ 		.use_scanout = (use_flags & (BO_USE_SCANOUT | BO_USE_CURSOR)) != 0,
++		/* orin: block-linear for GPU-only RGB buffers. The cursor plane is LINEAR-only;
++		 * R8/GR88 (blob/1D and small helper buffers) stay on the default path. */
++		.try_block_linear = (use_flags & (BO_USE_SW_MASK | BO_USE_CURSOR)) == 0 &&
++				    format != DRM_FORMAT_R8 && format != DRM_FORMAT_GR88,
+ 	};
+ 
+ 	/* Alignment for camera and hardware video decoder/encoder.
+@@ -375,6 +379,7 @@ int gbm_mesa_bo_create(struct bo *bo, uint32_t width, uint32_t height, uint32_t
+ 			 BO_USE_HW_VIDEO_ENCODER)) {
+ 		scanout_strong = true;
+ 		alloc_args.use_scanout = true;
++		alloc_args.try_block_linear = false;
+ 		alloc_args.width = ALIGN(alloc_args.width, 32);
+ 		size_align = 4096;
+ 	}
+@@ -388,6 +393,7 @@ int gbm_mesa_bo_create(struct bo *bo, uint32_t width, uint32_t height, uint32_t
+ 		alloc_args.width = bo->meta.total_size;
+ 		alloc_args.height = 1;
+ 		alloc_args.force_linear = true;
++		alloc_args.try_block_linear = false;
+ 
+ 		drv_logv("Unable to allocate 0x%08x format, allocate as 1D buffer", format);
+ 	}
+diff --git a/gbm_mesa_driver/gbm_mesa_wrapper.c b/gbm_mesa_driver/gbm_mesa_wrapper.c
+index 858a237..89e2689 100644
+--- a/gbm_mesa_driver/gbm_mesa_wrapper.c
++++ b/gbm_mesa_driver/gbm_mesa_wrapper.c
+@@ -75,6 +75,7 @@ struct gbm_priv_ops gbm_priv_ops = {
+ 	.gbm_device_destroy = NULL,
+ 	.gbm_create_device = NULL,
+ 	.gbm_bo_create = NULL,
++	.gbm_bo_create_with_modifiers2 = NULL,
+ 	.gbm_bo_import = NULL,
+ 	.gbm_bo_map = NULL,
+ 	.gbm_bo_unmap = NULL,
+@@ -111,7 +112,29 @@ static int gbm_mesa_alloc(struct alloc_args *args)
+ 	if (args->use_scanout)
+ 		usage |= GBM_BO_USE_SCANOUT;
+ 
+-	bo = gbm_priv_ops.gbm_bo_create(args->gbm, args->width, args->height, gbm_format, usage);
++	/* orin: without a modifier list, zink exports every shared buffer as LINEAR, which NVK can
++	 * only render through tiled shadows + copies and which composes slowly. Offer the NVIDIA
++	 * block-linear 2D modifiers that nvidia-drm's primary/overlay planes accept
++	 * (BLOCK_LINEAR_2D(c=0, s=1, g=2, k=0x06, h=5..0)), LINEAR last; fall back to the plain path.
++	 */
++	if (args->try_block_linear && !args->force_linear &&
++	    gbm_priv_ops.gbm_bo_create_with_modifiers2) {
++		static const uint64_t bl_mods[] = {
++			0x0300000000606015ULL, 0x0300000000606014ULL, 0x0300000000606013ULL,
++			0x0300000000606012ULL, 0x0300000000606011ULL, 0x0300000000606010ULL,
++			DRM_FORMAT_MOD_LINEAR,
++		};
++		bo = gbm_priv_ops.gbm_bo_create_with_modifiers2(args->gbm, args->width,
++								args->height, gbm_format, bl_mods,
++								ARRAY_SIZE(bl_mods), usage);
++		if (!bo)
++			ALOGW("block-linear alloc failed (%dx%d fmt 0x%x), using the default path",
++			      args->width, args->height, args->drm_format);
++	}
++
++	if (!bo)
++		bo = gbm_priv_ops.gbm_bo_create(args->gbm, args->width, args->height, gbm_format,
++						usage);
+ 
+ 	if (!bo) {
+ 		ALOGE("Unable to create BO, size=%dx%d, fmt=%d", args->width, args->height,
+@@ -235,6 +258,7 @@ static bool setup_gbm_priv_ops()
+ 	LOAD_GBM_SYMBOL(gbm_device_destroy);
+ 	LOAD_GBM_SYMBOL(gbm_create_device);
+ 	LOAD_GBM_SYMBOL(gbm_bo_create);
++	LOAD_GBM_SYMBOL(gbm_bo_create_with_modifiers2);
+ 	LOAD_GBM_SYMBOL(gbm_bo_import);
+ 	LOAD_GBM_SYMBOL(gbm_bo_map);
+ 	LOAD_GBM_SYMBOL(gbm_bo_unmap);
+diff --git a/gbm_mesa_driver/gbm_mesa_wrapper.h b/gbm_mesa_driver/gbm_mesa_wrapper.h
+index 8540088..23439fa 100644
+--- a/gbm_mesa_driver/gbm_mesa_wrapper.h
++++ b/gbm_mesa_driver/gbm_mesa_wrapper.h
+@@ -32,6 +32,7 @@ struct alloc_args {
+ 	uint32_t drm_format;
+ 	bool use_scanout;
+ 	bool force_linear;
++	bool try_block_linear; /* orin: ask for NVIDIA block-linear modifiers first */
+ 	bool needs_map_stride;
+ 	int out_fd;
+ 	uint32_t out_stride;
+@@ -43,6 +44,12 @@ typedef void (*gbm_device_destroy_func)(struct gbm_device *gbm);
+ typedef struct gbm_device *(*gbm_create_device_func)(int fd);
+ typedef struct gbm_bo *(*gbm_bo_create_func)(struct gbm_device *gbm, uint32_t width,
+ 					     uint32_t height, uint32_t format, uint32_t flags);
++typedef struct gbm_bo *(*gbm_bo_create_with_modifiers2_func)(struct gbm_device *gbm,
++								  uint32_t width, uint32_t height,
++								  uint32_t format,
++								  const uint64_t *modifiers,
++								  const unsigned int count,
++								  uint32_t flags);
+ typedef struct gbm_bo *(*gbm_bo_import_func)(struct gbm_device *gbm, uint32_t type, void *buffer,
+ 					     uint32_t flags);
+ typedef void *(*gbm_bo_map_func)(struct gbm_bo *bo, uint32_t x, uint32_t y, uint32_t width,
+@@ -60,6 +67,7 @@ struct gbm_priv_ops {
+ 	gbm_device_destroy_func gbm_device_destroy;
+ 	gbm_create_device_func gbm_create_device;
+ 	gbm_bo_create_func gbm_bo_create;
++	gbm_bo_create_with_modifiers2_func gbm_bo_create_with_modifiers2;
+ 	gbm_bo_import_func gbm_bo_import;
+ 	gbm_bo_map_func gbm_bo_map;
+ 	gbm_bo_unmap_func gbm_bo_unmap;
