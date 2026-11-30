@@ -94,6 +94,26 @@ index dbbd02a..2b3d957 100644
                                                      FlattenReason::
                                                          kValidateFailed);
      validated_composition.error_code = commit_status.error_code;
+diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
+index 75bc373..062ba8f 100644
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -1511,8 +1511,13 @@ HwcDisplay::CreateLayerToPlaneJoiningPlan(
+   auto composition = LayerToPlaneJoiningPlan::
+       CreateLayerToPlaneJoiningPlan(GetPipe(), std::move(composition_layers),
+                                     std::move(cursor_layer));
+-  if (composition) {
+-    composition->client_z_order = client_z_order;
++  if (composition && client_z_order.has_value()) {
++    // client_z_order is used as an index into plan[] (UpdateClientTargetIfNeeded),
++    // so store the client target's position among the planned layers, not its
++    // HWC z: layers that are not planned (dropped SOLID_COLOR backgrounds,
++    // occluded layers) would otherwise shift it past the end of the plan.
++    composition->client_z_order = static_cast<int>(
++        std::distance(z_map.begin(), z_map.find(client_z_order.value())));
+   }
+   return composition;
+ }
 diff --git a/hwc/HwcLayer.cpp b/hwc/HwcLayer.cpp
 index 459b0af..5054613 100644
 --- a/hwc/HwcLayer.cpp
