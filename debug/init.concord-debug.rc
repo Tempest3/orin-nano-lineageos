@@ -56,7 +56,7 @@ on post-fs
     start orin_debug_dump
 
 # orin_debug_screencap: what SurfaceFlinger composes (black frames vs scanout problem), 15 s after boot_completed.
-service orin_debug_screencap /system/bin/sh -c "sleep 15; timeout 30 screencap -p /metadata/orin_screencap.png > /metadata/orin_screencap.log 2>&1; for d in /sys/kernel/debug/dri/*; do echo == $$d $$(cat $$d/name 2>&1); timeout 10 cat $$d/state 2>&1; done > /metadata/orin_dri1_state.txt 2>&1; timeout 20 dumpsys SurfaceFlinger > /metadata/orin_sf_display.txt 2>&1; timeout 20 dumpsys android.hardware.graphics.composer3.IComposer/default > /metadata/orin_hwc_dump.txt 2>&1; sync"
+service orin_debug_screencap /system/bin/sh -c "sleep 15; mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null;timeout 30 screencap -p /metadata/orin_screencap.png > /metadata/orin_screencap.log 2>&1; for d in /sys/kernel/debug/dri/*; do echo == $$d $$(cat $$d/name 2>&1); timeout 10 cat $$d/state 2>&1; done > /metadata/orin_dri1_state.txt 2>&1; timeout 20 dumpsys SurfaceFlinger > /metadata/orin_sf_display.txt 2>&1; timeout 20 dumpsys android.hardware.graphics.composer3.IComposer/default > /metadata/orin_hwc_dump.txt 2>&1; timeout 10 cat /sys/kernel/debug/clk/clk_summary > /metadata/orin_clk_late.txt 2>&1; for c in /sys/class/drm/card*-*; do echo == $$c $$(cat $$c/status $$c/enabled 2>&1); od -An -tx1 -v $$c/edid 2>&1 | head -n 16; done > /metadata/orin_drm_conn.txt 2>&1; sync"
     user root
     group root graphics
     seclabel u:r:su:s0

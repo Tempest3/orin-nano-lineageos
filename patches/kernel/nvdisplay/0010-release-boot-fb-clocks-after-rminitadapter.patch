@@ -1,0 +1,55 @@
+nvidia: release the held UEFI boot framebuffer clocks once RmInitAdapter succeeded (like simpledrm on Ubuntu)
+
+0005 held all 62 /chosen/framebuffer clocks for the module's lifetime. On Ubuntu simpledrm drops them when
+nvidia-drm takes over, after which RM owns the display clocks (Ubuntu: sor0/pre_sor0/sor_pad_input at the DP link
+rate, 540 MHz). On Android (boot 36) sor_pad_input stayed at 148.5 MHz with NVKMS driving DP_A → monitor "Not
+Optimum Mode". hold_boot_fb is now an int: 0 off, 1 (default) release after RmInitAdapter, 2 hold forever (old).
+The DISP power domain stays attached. orin-lineage; experiment for boot 37.
+---
+--- a/kernel-open/nvidia/nv-platform.c
++++ b/kernel-open/nvidia/nv-platform.c
+@@ -1464,11 +1464,28 @@
+  */
+ #include <linux/clk.h>
+ #include <linux/pm_domain.h>
+-static bool nv_hold_boot_fb = true;
+-module_param_named(hold_boot_fb, nv_hold_boot_fb, bool, 0444);
++/* 0 = off, 1 = release the clocks after RmInitAdapter (as simpledrm does when nvidia-drm takes over), 2 = hold forever */
++static int nv_hold_boot_fb = 1;
++module_param_named(hold_boot_fb, nv_hold_boot_fb, int, 0444);
+ static struct clk **nv_boot_fb_clks;
+ static int nv_boot_fb_nclks;
+
++/* orin-lineage: called from nv_start_device() once rm_init_adapter() succeeded. The power domain stays held. */
++void nv_platform_release_boot_fb_clks(void);
++void nv_platform_release_boot_fb_clks(void)
++{
++    int i;
++
++    if (nv_hold_boot_fb != 1 || nv_boot_fb_nclks == 0)
++        return;
++    for (i = 0; i < nv_boot_fb_nclks; i++) {
++        clk_disable_unprepare(nv_boot_fb_clks[i]);
++        clk_put(nv_boot_fb_clks[i]);
++    }
++    pr_info("NVRM: hold_boot_fb: released %d boot framebuffer clocks after RmInitAdapter\n", nv_boot_fb_nclks);
++    nv_boot_fb_nclks = 0;
++}
++
+ static void nv_platform_hold_boot_fb(void)
+ {
+     struct device_node *chosen, *np;
+--- a/kernel-open/nvidia/nv.c
++++ b/kernel-open/nvidia/nv.c
+@@ -1502,6 +1502,11 @@
+         goto failed_release_irq;
+     }
+
++    {
++        extern void nv_platform_release_boot_fb_clks(void);  /* orin-lineage, nv-platform.c */
++        nv_platform_release_boot_fb_clks();
++    }
++
+     /* Generate and cache the UUID for future callers */
+     (void)rm_get_gpu_uuid_raw(sp, nv);
+

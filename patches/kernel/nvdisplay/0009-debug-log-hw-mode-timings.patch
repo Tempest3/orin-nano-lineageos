@@ -1,0 +1,36 @@
+DEBUG: log the HW mode timings / protocol / colour NVKMS drives (capped at 40 lines)
+
+diff --git a/src/nvidia-modeset/src/nvkms-evo.c b/src/nvidia-modeset/src/nvkms-evo.c
+index b6abe6e..ad58f00 100644
+--- a/src/nvidia-modeset/src/nvkms-evo.c
++++ b/src/nvidia-modeset/src/nvkms-evo.c
+@@ -6998,6 +6998,29 @@ NvBool nvConstructHwModeTimingsEvo(const NVDpyEvoRec *pDpyEvo,
+         TweakTimingsForGsync(pDpyEvo, pTimings, pInfoString, pParams->stereoMode);
+     }
+ 
++    /* orin-lineage DEBUG: what NVKMS will actually drive (capped; drop with the other DEBUG patches) */
++    {
++        static int orinDbgCount;
++        if (orinDbgCount < 40) {
++            orinDbgCount++;
++            nvEvoLog(EVO_LOG_INFO,
++                     "orin-dbg: hwtimings %s proto=%d pclk=%ukHz raster=%dx%d syncEnd=%d,%d "
++                     "blankEnd=%d,%d blankStart=%d,%d hpolNeg=%d vpolNeg=%d dblscan=%d yuv420=%d "
++                     "color fmt=%d bpc=%d range=%d colorimetry=%d vpIn=%dx%d vpOut=%d,%d %dx%d",
++                     pDpyEvo->name, pTimings->protocol, pTimings->pixelClock,
++                     pTimings->rasterSize.x, pTimings->rasterSize.y,
++                     pTimings->rasterSyncEnd.x, pTimings->rasterSyncEnd.y,
++                     pTimings->rasterBlankEnd.x, pTimings->rasterBlankEnd.y,
++                     pTimings->rasterBlankStart.x, pTimings->rasterBlankStart.y,
++                     pTimings->hSyncPol, pTimings->vSyncPol,
++                     pTimings->doubleScan, pTimings->yuv420Mode,
++                     pDpyColor->format, pDpyColor->bpc, pDpyColor->range, pDpyColor->colorimetry,
++                     pTimings->viewPort.in.width, pTimings->viewPort.in.height,
++                     pTimings->viewPort.out.xAdjust, pTimings->viewPort.out.yAdjust,
++                     pTimings->viewPort.out.width, pTimings->viewPort.out.height);
++        }
++    }
++
+     return TRUE;
+ }
+ 
