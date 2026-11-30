@@ -59,9 +59,9 @@ BOOTCONFIG = {
     "androidboot.slot_suffix": "_a",
     "androidboot.verifiedbootstate": "orange",   # no verified boot with the stock firmware (unlocked device)
     "androidboot.vbmeta.device_state": "unlocked",
-    # bring-up: seconds until the debug service (concord rc patch 0002) dumps state and reboots. 180 while the
-    # failure being debugged is in the first minute; raise it to look at later boot stages.
-    "androidboot.orin_dbg_reboot": "900",
+    # Opt-in debug auto-reboot: "androidboot.orin_dbg_reboot": "<s>" makes the debug service (concord rc patch
+    # 0002) dump state and reboot after <s> seconds. Off since boot 55: the device runs 24/7 (a 900 s timer cut
+    # the boot 54 game session); hard hangs are covered by the Tegra watchdog (orin_watchdogd).
 }
 
 

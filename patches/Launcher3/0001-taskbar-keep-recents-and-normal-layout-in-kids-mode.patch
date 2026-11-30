@@ -1,0 +1,38 @@
+diff --git a/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java b/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
+index c67a148..fca5349 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
+@@ -533,7 +533,7 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+                 });
+         mPropertyHolders.add(new StatePropertyHolder(mRecentsButton,
+                 flags -> (flags & FLAG_KEYGUARD_VISIBLE) == 0 && (flags & FLAG_DISABLE_RECENTS) == 0
+-                        && !mContext.isNavBarKidsModeActive() && !mContext.isGestureNav()
++                        && !mContext.isGestureNav()
+                         && (flags & FLAG_TASKBAR_STASHED_ON_CD) == 0
+                         && (flags & FLAG_CUEBAR_VISIBLE) == 0));
+ 
+@@ -1182,7 +1182,9 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+         return NavButtonLayoutFactory.Companion.getUiLayoutter(
+                         mContext.getDeviceProfile(), mNavButtonsView, mImeSwitcherButton,
+                         mA11yButton, mMoreOptionsButton, mSpace, mContext.getResources(),
+-                        mContext.isNavBarKidsModeActive(),
++                        // orin: kids mode is used only for its app bounds (apps above a
++                        // forced-visible bar); keep the normal back/home/recents buttons.
++                        false,
+                         !mContext.isUserSetupComplete(), mContext.isThreeButtonNav(),
+                         mContext.isPhoneMode(), mWindowManagerProxy.getRotation(mContext));
+     }
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarActivityContext.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarActivityContext.java
+index ba7d96c..4984cca 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarActivityContext.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarActivityContext.java
+@@ -1303,8 +1303,7 @@ public class TaskbarActivityContext extends BaseTaskbarContext {
+                 fromInit);
+         onNotificationShadeExpandChanged(systemUiStateFlags, fromInit || isPhoneMode());
+         mControllers.taskbarViewController.setRecentsButtonDisabled(
+-                mControllers.navbarButtonsViewController.isRecentsDisabled()
+-                        || isNavBarKidsModeActive());
++                mControllers.navbarButtonsViewController.isRecentsDisabled());
+         mControllers.stashedHandleViewController.setIsHomeButtonDisabled(
+                 mControllers.navbarButtonsViewController.isHomeDisabled());
+         mControllers.cueBarController.updateStateForSysuiFlags(systemUiStateFlags);

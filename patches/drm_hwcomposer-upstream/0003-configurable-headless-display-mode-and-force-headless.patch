@@ -1,0 +1,145 @@
+diff --git a/drm/ResourceManager.cpp b/drm/ResourceManager.cpp
+index e8faf87..af79c9f 100644
+--- a/drm/ResourceManager.cpp
++++ b/drm/ResourceManager.cpp
+@@ -272,7 +272,10 @@ void ResourceManager::UpdateFrontendDisplays() {
+ 
+   for (auto *conn : ordered_connectors) {
+     conn->UpdateModes();
+-    auto connected = conn->IsConnected();
++    // persist.vendor.hwc.drm.force_headless=1: drive no monitor, always use the
++    // headless display (remote-viewed device; read once per composer start).
++    static const bool kForceHeadless = Properties::ForceHeadless();
++    auto connected = conn->IsConnected() && !kForceHeadless;
+     auto attached = attached_pipelines_.count(conn) != 0;
+ 
+     if (connected != attached) {
+diff --git a/hwc/HwcDisplayConfigs.cpp b/hwc/HwcDisplayConfigs.cpp
+index 861c987..01d9d27 100644
+--- a/hwc/HwcDisplayConfigs.cpp
++++ b/hwc/HwcDisplayConfigs.cpp
+@@ -21,6 +21,7 @@
+ 
+ #include <cmath>
+ #include <cstdint>
++#include <cstdio>
+ #include <cstring>
+ #include <optional>
+ #include <unordered_set>
+@@ -30,6 +31,7 @@
+ #include "drm/DrmConnector.h"
+ #include "drm/DrmMode.h"
+ #include "utils/log.h"
++#include "utils/properties.h"
+ 
+ constexpr uint32_t kHeadlessModeDisplayWidthMm = 163;
+ constexpr uint32_t kHeadlessModeDisplayHeightMm = 122;
+@@ -55,10 +57,40 @@ HwcDisplayConfigs HwcDisplayConfigsGenerator::GetFakeMode(uint16_t width,
+       .name = "VIRTUAL-MODE",
+   };
+ 
++  uint32_t mm_width = kHeadlessModeDisplayWidthMm;
++  uint32_t mm_height = kHeadlessModeDisplayHeightMm;
+   if (width == 0 || height == 0) {
+     strcpy(headless_drm_mode_info.name, "HEADLESS-MODE");
+     headless_drm_mode_info.hdisplay = kHeadlessModeDisplayWidthPx;
+     headless_drm_mode_info.vdisplay = kHeadlessModeDisplayHeightPx;
++
++    /* vendor.hwc.drm.headless_mode=<w>x<h>@<hz>, e.g. a portrait phone-like
++     * 1080x2400@120 for a remote-viewed device with no monitor. */
++    const auto mode = Properties::HeadlessMode();
++    unsigned int w = 0;
++    unsigned int h = 0;
++    unsigned int hz = 0;
++    if (!mode.empty()) {
++      // NOLINTNEXTLINE(cert-err34-c)
++      if (sscanf(mode.c_str(), "%ux%u@%u", &w, &h, &hz) == 3 && w >= 64 &&
++          h >= 64 && w <= 8192 && h <= 8192 && hz >= 1 && hz <= 480) {
++        headless_drm_mode_info.hdisplay = static_cast<uint16_t>(w);
++        headless_drm_mode_info.vdisplay = static_cast<uint16_t>(h);
++        headless_drm_mode_info.vrefresh = hz;
++        ALOGI("Headless mode from vendor.hwc.drm.headless_mode: %ux%u@%u", w,
++              h, hz);
++      } else {
++        ALOGE("Ignoring invalid vendor.hwc.drm.headless_mode '%s'",
++              mode.c_str());
++      }
++    }
++    const int dpi = Properties::HeadlessDpi();
++    if (dpi > 0) {
++      mm_width = static_cast<uint32_t>(
++          std::lround(headless_drm_mode_info.hdisplay * 25.4 / dpi));
++      mm_height = static_cast<uint32_t>(
++          std::lround(headless_drm_mode_info.vdisplay * 25.4 / dpi));
++    }
+   }
+ 
+   /* We need a valid mode to pass the kernel validation */
+@@ -87,8 +119,8 @@ HwcDisplayConfigs HwcDisplayConfigsGenerator::GetFakeMode(uint16_t width,
+       .output_type = OutputType::kSystem,
+   };
+ 
+-  configs.mm_width = kHeadlessModeDisplayWidthMm;
+-  configs.mm_height = kHeadlessModeDisplayHeightMm;
++  configs.mm_width = mm_width;
++  configs.mm_height = mm_height;
+ 
+   return configs;
+ }
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index 06bb4fc..73f6a34 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -164,6 +164,20 @@ auto Properties::ScaleWithGpu() -> bool {
+   return (property_get_bool("vendor.hwc.drm.scale_with_gpu", 0) != 0);
+ }
+ 
++auto Properties::HeadlessMode() -> std::string {
++  char buf[PROPERTY_VALUE_MAX] = {};
++  property_get("vendor.hwc.drm.headless_mode", buf, "");
++  return {buf};
++}
++
++auto Properties::HeadlessDpi() -> int {
++  return property_get_int32("vendor.hwc.drm.headless_dpi", 0);
++}
++
++auto Properties::ForceHeadless() -> bool {
++  return (property_get_bool("persist.vendor.hwc.drm.force_headless", 0) != 0);
++}
++
+ auto Properties::EnableVirtualDisplay() -> bool {
+   return (property_get_bool("vendor.hwc.drm.enable_virtual_display", 0) != 0);
+ }
+diff --git a/utils/properties.h b/utils/properties.h
+index 0ea6a7c..fc5e102 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -33,6 +33,12 @@ class Properties {
+   static auto BacklightName(const std::string &connector) -> std::string;
+   static auto UseOverlayPlanes() -> bool;
+   static auto ScaleWithGpu() -> bool;
++  /* Headless display mode "<w>x<h>@<hz>" (empty: 1024x768@60) */
++  static auto HeadlessMode() -> std::string;
++  /* Headless display density for the reported physical size (0: default size) */
++  static auto HeadlessDpi() -> int;
++  /* Ignore connected monitors: always run the headless display */
++  static auto ForceHeadless() -> bool;
+   static auto EnableVirtualDisplay() -> bool;
+   static auto EnableExternalDisplays() -> bool;
+   static auto EnableHdcpOnHotplug() -> bool;
+diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
+index 062ba8f..9342a80 100644
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -286,6 +286,10 @@ HwcDisplay::ConfigError HwcDisplay::SetConfig(ConfigId config) {
+   }
+   if (IsInHeadlessMode()) {
+     active_config_id_ = config;
++    // The synthetic vsync must follow the headless mode's refresh rate
++    // (vendor.hwc.drm.headless_mode); it defaults to 60 Hz otherwise.
++    if (vsync_worker_)
++      vsync_worker_->SetVsyncPeriodNs(new_config->mode.GetVSyncPeriodNs());
+     hwc_->LogRefreshRateChanges();
+     return ConfigError::kNone;
+   }
