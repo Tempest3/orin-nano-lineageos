@@ -1,0 +1,16 @@
+diff --git a/initfiles/init.t23x_common.rc b/initfiles/init.t23x_common.rc
+--- a/initfiles/init.t23x_common.rc
++++ b/initfiles/init.t23x_common.rc
+@@ -3,6 +3,12 @@ on init
+
+     start watchdogd
+
++    # drm_hwcomposer: scaled/phased layers go to GPU (client) composition, never a plane. nvidia-drm's TEST_ONLY
++    # commit doesn't run nvkms scaler validation; a real flip with a scaled layer the window can't scale fails
++    # (ComputeWindowScalingTaps) and wedges nvidia-drm (flip event timeout, EBUSY forever) -> frozen display
++    # (orin boots 46-47, Settings > Safety & emergency).
++    setprop vendor.hwc.drm.scale_with_gpu 1
++
+ on boot
+ # Power management settings
+     write /sys/module/tegra3_emc/parameters/emc_enable 0
