@@ -30,7 +30,7 @@ index 6be2a03..60a58ce 100644
  		drv_logv("Unable to allocate 0x%08x format, allocate as 1D buffer", format);
  	}
 diff --git a/gbm_mesa_driver/gbm_mesa_wrapper.c b/gbm_mesa_driver/gbm_mesa_wrapper.c
-index 858a237..89e2689 100644
+index 858a237..aa81dd5 100644
 --- a/gbm_mesa_driver/gbm_mesa_wrapper.c
 +++ b/gbm_mesa_driver/gbm_mesa_wrapper.c
 @@ -75,6 +75,7 @@ struct gbm_priv_ops gbm_priv_ops = {
@@ -41,7 +41,7 @@ index 858a237..89e2689 100644
  	.gbm_bo_import = NULL,
  	.gbm_bo_map = NULL,
  	.gbm_bo_unmap = NULL,
-@@ -111,7 +112,29 @@ static int gbm_mesa_alloc(struct alloc_args *args)
+@@ -111,7 +112,38 @@ static int gbm_mesa_alloc(struct alloc_args *args)
  	if (args->use_scanout)
  		usage |= GBM_BO_USE_SCANOUT;
  
@@ -58,9 +58,18 @@ index 858a237..89e2689 100644
 +			0x0300000000606012ULL, 0x0300000000606011ULL, 0x0300000000606010ULL,
 +			DRM_FORMAT_MOD_LINEAR,
 +		};
++		/* The block (8 << h rows) must not be taller than the buffer: zink takes the first
++		 * modifier, and a 1920x56 status bar in h=5 (256-row blocks) on the overlay plane hung
++		 * the display engine (flip never completes; orin boots 48-50). Same rule as NIL's
++		 * own block-height choice: shrink h until the block fits the height. */
++		int max_h = 5;
++		while (max_h > 0 && (8u << max_h) > args->height)
++			max_h--;
++		const uint64_t *mods = &bl_mods[5 - max_h];
++		const unsigned int n_mods = ARRAY_SIZE(bl_mods) - (5 - max_h);
 +		bo = gbm_priv_ops.gbm_bo_create_with_modifiers2(args->gbm, args->width,
-+								args->height, gbm_format, bl_mods,
-+								ARRAY_SIZE(bl_mods), usage);
++								args->height, gbm_format, mods,
++								n_mods, usage);
 +		if (!bo)
 +			ALOGW("block-linear alloc failed (%dx%d fmt 0x%x), using the default path",
 +			      args->width, args->height, args->drm_format);
@@ -72,7 +81,7 @@ index 858a237..89e2689 100644
  
  	if (!bo) {
  		ALOGE("Unable to create BO, size=%dx%d, fmt=%d", args->width, args->height,
-@@ -235,6 +258,7 @@ static bool setup_gbm_priv_ops()
+@@ -235,6 +267,7 @@ static bool setup_gbm_priv_ops()
  	LOAD_GBM_SYMBOL(gbm_device_destroy);
  	LOAD_GBM_SYMBOL(gbm_create_device);
  	LOAD_GBM_SYMBOL(gbm_bo_create);

@@ -1,0 +1,195 @@
+diff --git a/drm/DrmAtomicCommitSink.cpp b/drm/DrmAtomicCommitSink.cpp
+index 1ed5834..aec726d 100644
+--- a/drm/DrmAtomicCommitSink.cpp
++++ b/drm/DrmAtomicCommitSink.cpp
+@@ -175,6 +175,22 @@ CommitStatus CommitFrame(
+           // NOLINTNEXTLINE(misc-include-cleaner)
+           strerror_r(errno, err_buf, error_buf_max_size));
+ 
++    // orin diagnostics: which plane layout did the kernel reject? (first 10
++    // failures, then every 100th)
++    const int saved_errno = errno;
++    static int failed_commits = 0;
++    if (failed_commits < 10 || failed_commits % 100 == 0) {
++      for (const auto &[_, request] : requests) {
++        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
++        const auto *r = static_cast<DrmAtomicStateManager::DrmAtomicRequest *>(
++            request.get());
++        for (const auto &d : r->used_kms_objects.plane_desc)
++          ALOGE("rejected commit #%d: %s", failed_commits, d.c_str());
++      }
++    }
++    failed_commits++;
++    errno = saved_errno;
++
+     return CommitStatus::Failure(errno);
+   }
+   for (const auto &[atomic_state_manager, arg] : args) {
+diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
+index c229d5f..b7840a4 100644
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -29,7 +29,10 @@
+ #include <algorithm>
+ #include <cassert>
+ #include <cerrno>
++#include <cinttypes>
+ #include <cstdint>
++#include <cstdio>
++#include <string>
+ #include <memory>
+ #include <mutex>
+ #include <tuple>
+@@ -86,6 +89,15 @@ void DrmAtomicStateManager::WaitLastFrame() {
+     if (err != 0) {
+       ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+             errno);
++      // The previous frame is still being scanned out (its flip has not
++      // completed). Releasing its framebuffers now would RmFB a surface the
++      // display engine is still reading (nvidia-drm keeps no reference past
++      // the commit ioctl -> SMMU faults, white screen). Leave the cleanup to
++      // the helper thread, which waits until the fence really signals.
++      std::lock_guard lock(mutex_);
++      if (last_present_fence_ == present_fence)
++        LogStuckFrame("present");
++      return;
+     }
+ 
+     // Lock again in case the helper thread cleaned this up while sync_waiting.
+@@ -424,6 +436,32 @@ bool DrmAtomicStateManager::SetCompositionIfNeeded(const AtomicCommitArgs &args,
+     LayerData &layer = joining.layer;
+ 
+     request.used_kms_objects.framebuffers.emplace_back(layer.fb);
++    if (layer.acquire_fence)
++      request.used_kms_objects.acquire_fences.emplace_back(plane->GetId(),
++                                                           layer.acquire_fence);
++    {
++      char desc[320];
++      const auto &pi = layer.pi;
++      const FRect src = pi.source_crop.f_rect.value_or(FRect{-1, -1, -1, -1});
++      const IRect dst = pi.display_frame.i_rect.value_or(IRect{-1, -1, -1, -1});
++      snprintf(desc, sizeof(desc),
++               "plane %u fb %u %ux%u fmt %c%c%c%c mod 0x%" PRIx64
++               " pitch %u src %.1f,%.1f-%.1f,%.1f dst %d,%d-%d,%d alpha %.3f "
++               "blend %d xform h%d v%d r%d fence %d",
++               plane->GetId(), layer.fb ? layer.fb->GetFbId() : 0,
++               layer.bi ? layer.bi->width : 0, layer.bi ? layer.bi->height : 0,
++               layer.bi ? char(layer.bi->format) : '?',
++               layer.bi ? char(layer.bi->format >> 8) : '?',
++               layer.bi ? char(layer.bi->format >> 16) : '?',
++               layer.bi ? char(layer.bi->format >> 24) : '?',
++               layer.bi ? layer.bi->modifiers[0] : 0,
++               layer.bi ? layer.bi->pitches[0] : 0, src.left, src.top,
++               src.right, src.bottom, dst.left, dst.top, dst.right, dst.bottom,
++               pi.alpha, layer.bi ? int(layer.bi->blend_mode) : -1,
++               pi.transform.hflip, pi.transform.vflip, pi.transform.rotate90,
++               layer.acquire_fence ? 1 : 0);
++      request.used_kms_objects.plane_desc.emplace_back(desc);
++    }
+     request.new_frame_state.used_planes.emplace_back(joining.plane);
+ 
+     /* Remove from 'unused' list, since plane is re-used */
+@@ -676,6 +714,25 @@ void DrmAtomicStateManager::ThreadFn() {
+       if (err != 0) {
+         ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+               errno);
++        {
++          const std::lock_guard lk(mutex_);
++          LogStuckFrame("helper");
++        }
++        // Keep the prior frame's objects until the flip really completes (see
++        // WaitLastFrame). Re-check exit_thread_ between waits.
++        for (int tries = 1; err != 0; tries++) {
++          {
++            const std::lock_guard lk(mutex_);
++            if (exit_thread_)
++              break;
++          }
++          err = sync_wait(*present_fence, kTimeoutMs);
++          if (err != 0 && tries % 20 == 0)
++            ALOGE("present fence still not signaled after %d ms",
++                  (tries + 1) * kTimeoutMs);
++        }
++        if (err == 0)
++          ALOGW("present fence signaled late; releasing the prior frame");
+       }
+     }
+ 
+@@ -693,6 +750,43 @@ void DrmAtomicStateManager::ThreadFn() {
+   ALOGI("DrmAtomicStateManager thread exit");
+ }
+ 
++static void LogFence(const char *who, const char *what, uint32_t plane,
++                     int fd) {
++  struct sync_file_info *info = sync_file_info(fd);
++  if (info == nullptr) {
++    ALOGE("stuck frame (%s): %s plane %u fd %d: no sync_file info (errno %d)",
++          who, what, plane, fd, errno);
++    return;
++  }
++  struct sync_fence_info *fences = sync_get_fence_info(info);
++  for (uint32_t i = 0; i < info->num_fences; i++) {
++    ALOGE("stuck frame (%s): %s plane %u fd %d [%u/%u] %s/%s status %d", who,
++          what, plane, fd, i, info->num_fences, fences[i].driver_name,
++          fences[i].obj_name, fences[i].status);
++  }
++  sync_file_info_free(info);
++}
++
++void DrmAtomicStateManager::LogStuckFrame(const char *who) {
++  if (last_present_fence_)
++    LogFence(who, "present(out-fence)", 0, *last_present_fence_);
++  if (frame_objects_.empty())
++    return;
++  const auto &objs = frame_objects_.back();
++  ALOGE("stuck frame (%s): %zu fb(s), %zu acquire fence(s), %zu frame(s) queued",
++        who, objs.framebuffers.size(), objs.acquire_fences.size(),
++        frame_objects_.size());
++  for (const auto &[plane, fence] : objs.acquire_fences)
++    if (fence)
++      LogFence(who, "acquire", plane, *fence);
++  /* The stuck commit, and the last one that completed (front of the queue) */
++  for (const auto &d : objs.plane_desc)
++    ALOGE("stuck frame (%s): stuck commit: %s", who, d.c_str());
++  if (frame_objects_.size() > 1)
++    for (const auto &d : frame_objects_.front().plane_desc)
++      ALOGE("stuck frame (%s): last good commit: %s", who, d.c_str());
++}
++
+ void DrmAtomicStateManager::CleanupPriorFrameResources() {
+   assert(frames_staged_ - frames_tracked_ == 1);
+   assert(last_present_fence_);
+diff --git a/drm/DrmAtomicStateManager.h b/drm/DrmAtomicStateManager.h
+index dccf53b..e08e18c 100644
+--- a/drm/DrmAtomicStateManager.h
++++ b/drm/DrmAtomicStateManager.h
+@@ -24,6 +24,7 @@
+ #include <memory>
+ #include <mutex>
+ #include <queue>
++#include <string>
+ #include <thread>
+ #include <vector>
+ 
+@@ -57,6 +58,11 @@ class DrmAtomicStateManager : public AtomicStateManager {
+      * otherwise picture will blink */
+     std::vector<std::shared_ptr<IDrmFbIdHandle>> framebuffers;
+     std::vector<DrmModeUserPropertyBlobUnique> blobs;
++    /* Plane id + IN_FENCE_FD of each plane in the commit (diagnostics when the
++     * commit's present fence never signals) */
++    std::vector<std::pair<uint32_t, SharedFd>> acquire_fences;
++    /* One line per plane: what was committed (diagnostics) */
++    std::vector<std::string> plane_desc;
+   };
+ 
+   // State of the driver after a commit.
+@@ -154,6 +160,9 @@ class DrmAtomicStateManager : public AtomicStateManager {
+ 
+   // Accessed from both threads.
+   void CleanupPriorFrameResources() REQUIRES(mutex_);
++  // Log the state of the latest commit's present fence and plane acquire
++  // fences (called when waiting for the present fence timed out).
++  void LogStuckFrame(const char *who) REQUIRES(mutex_);
+ 
+   bool exit_thread_ GUARDED_BY(mutex_){};
+   // Front of the queue is the objects for the currently presented frame.

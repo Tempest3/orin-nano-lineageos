@@ -1,0 +1,175 @@
+diff --git a/compositor/GenericCompositionPlanner.cpp b/compositor/GenericCompositionPlanner.cpp
+index dbbd02a..2b3d957 100644
+--- a/compositor/GenericCompositionPlanner.cpp
++++ b/compositor/GenericCompositionPlanner.cpp
+@@ -48,29 +48,61 @@ const HwcLayer* GetCursorLayer(const std::vector<const HwcLayer*>& layers) {
+   return *it;
+ }
+ 
++// An opaque black SOLID_COLOR layer below everything else draws exactly what
++// the CRTC shows where no plane is enabled: black. Such layers (letterbox bars,
++// SurfaceView backgrounds) can be dropped instead of forcing everything above
++// them into client composition.
++bool IsDroppableBackground(const HwcLayer* layer) {
++  constexpr float kBlackMax = 1.0F / 255.0F;
++  constexpr float kOpaqueMin = 1.0F - (1.0F / 255.0F);
++  if (layer->GetSfType() != CompositionType::kSolidColor)
++    return false;
++  const auto& color = layer->GetSolidColor();
++  if (!color)
++    return false;
++  const auto& c = *color;
++  return c[0] <= kBlackMax && c[1] <= kBlackMax && c[2] <= kBlackMax &&
++         c[3] >= kOpaqueMin && layer->GetLayerData().pi.alpha >= kOpaqueMin;
++}
++
+ }  // namespace
+ 
+ auto GenericCompositionPlanner::ValidateDisplay(
+     const ICompositorDisplay* display) -> ValidationResult {
+-  const auto layers = display->GetOrderLayersByZPos();
++  const auto all_layers = display->GetOrderLayersByZPos();
++
++  // Drop the opaque black background layers at the bottom of the stack (keep
++  // at least one layer).
++  size_t n_bg = 0;
++  while (n_bg < all_layers.size() && IsDroppableBackground(all_layers[n_bg]))
++    n_bg++;
++  if (n_bg == all_layers.size())
++    n_bg = 0;
++  const std::vector<const HwcLayer*> layers(all_layers.begin() +
++                                                static_cast<long>(n_bg),
++                                            all_layers.end());
++  auto add_dropped = [&](CompositionTypeMap& types) {
++    for (size_t i = 0; i < n_bg; i++)
++      types[all_layers[i]] = CompositionType::kSolidColor;
++  };
+ 
+   const FlatteningController* flatcon = display->GetFlatCon();
+   if (flatcon != nullptr && flatcon->ShouldFlatten()) {
+-    return {.composition = GetFlattenedComposition(layers,
++    return {.composition = GetFlattenedComposition(all_layers,
+                                                    FlattenReason::kStaticScene),
+             .short_circuited = false};
+   }
+ 
+   if (display->CtmByGpu()) {
+-    return {.composition = GetFlattenedComposition(layers, FlattenReason::
+-                                                               kCtmWithOffset),
++    return {.composition = GetFlattenedComposition(all_layers, FlattenReason::
++                                                                   kCtmWithOffset),
+             .short_circuited = false};
+   }
+ 
+   if (CompositionPlanner::LayersUseDifferentColorspaces(layers) &&
+       !display->UseColorPipeline()) {
+     return {.composition = GetFlattenedComposition(
+-                layers, FlattenReason::kNoPerPlaneColorspaceSupport),
++                all_layers, FlattenReason::kNoPerPlaneColorspaceSupport),
+             .short_circuited = false};
+   }
+ 
+@@ -87,6 +119,7 @@ auto GenericCompositionPlanner::ValidateDisplay(
+     ValidatedComposition cursor_composition{
+         .composition_types = GetCompositionTypes(layers, 0, layers.size() - 1,
+                                                  /*use_cursor_plane=*/true)};
++    add_dropped(cursor_composition.composition_types);
+     use_cursor_plane = display->TestComposition(cursor_composition).success;
+   }
+ 
+@@ -101,6 +134,7 @@ auto GenericCompositionPlanner::ValidateDisplay(
+     validated_composition
+         .composition_types = GetCompositionTypes(layers, client_start,
+                                                  client_size, use_cursor_plane);
++    add_dropped(validated_composition.composition_types);
+ 
+     bool testing_needed = client_start != 0 || client_size != layers.size();
+     if (testing_needed) {
+@@ -135,7 +169,7 @@ auto GenericCompositionPlanner::ValidateDisplay(
+ 
+   // Final fallback: convert all layers to client composition.
+   if (!success) {
+-    validated_composition = GetFlattenedComposition(layers,
++    validated_composition = GetFlattenedComposition(all_layers,
+                                                     FlattenReason::
+                                                         kValidateFailed);
+     validated_composition.error_code = commit_status.error_code;
+diff --git a/hwc/HwcLayer.cpp b/hwc/HwcLayer.cpp
+index 459b0af..5054613 100644
+--- a/hwc/HwcLayer.cpp
++++ b/hwc/HwcLayer.cpp
+@@ -81,6 +81,9 @@ void HwcLayer::SetLayerProperties(const LayerProperties& layer_properties) {
+   if (layer_properties.brightness) {
+     brightness_ = layer_properties.brightness;
+   }
++  if (layer_properties.solid_color) {
++    solid_color_ = layer_properties.solid_color;
++  }
+ 
+   if (has_buffer_set_) {
+     PopulateLayerData();
+diff --git a/hwc/HwcLayer.h b/hwc/HwcLayer.h
+index 95e7b6d..c44fa6a 100644
+--- a/hwc/HwcLayer.h
++++ b/hwc/HwcLayer.h
+@@ -16,6 +16,7 @@
+ 
+ #pragma once
+ 
++#include <array>
+ #include <cstdint>
+ #include <memory>
+ #include <optional>
+@@ -58,6 +59,8 @@ class HwcLayer {
+     std::optional<uint32_t> z_order;
+     std::optional<DamageInfo> damage;
+     std::optional<float> brightness;
++    /* SOLID_COLOR layers: r, g, b, a in [0, 1] (only sent when it changes) */
++    std::optional<std::array<float, 4>> solid_color;
+   };
+ 
+   explicit HwcLayer(ICompositorDisplay *parent_display);
+@@ -100,6 +103,10 @@ class HwcLayer {
+     return layer_data_;
+   }
+ 
++  const std::optional<std::array<float, 4>> &GetSolidColor() const {
++    return solid_color_;
++  }
++
+   void SetLayerProperties(const LayerProperties &layer_properties);
+ 
+   auto GetFrontendPrivateData() -> std::shared_ptr<FrontendLayerBase> {
+@@ -140,6 +147,7 @@ class HwcLayer {
+   HwcColorspace colorspace_{};
+   TransferFunction transfer_func_{};
+   std::optional<float> brightness_{};
++  std::optional<std::array<float, 4>> solid_color_{};
+ 
+   bool prior_buffer_scanout_flag_{};
+ 
+diff --git a/hwc3/ComposerClientUtils.cpp b/hwc3/ComposerClientUtils.cpp
+index 7ba202d..38a77e8 100644
+--- a/hwc3/ComposerClientUtils.cpp
++++ b/hwc3/ComposerClientUtils.cpp
+@@ -512,6 +512,12 @@ void DispatchLayerCommand(DrmHwc& hwc, int64_t display_handle,
+                               ? std::make_optional(
+                                     command.brightness->brightness)
+                               : std::nullopt;
++  if (command.color) {
++    properties.solid_color = std::array<float, 4>{command.color->r,
++                                                  command.color->g,
++                                                  command.color->b,
++                                                  command.color->a};
++  }
+ 
+   layer->SetLayerProperties(properties);
+ 
+@@ -527,7 +533,6 @@ void DispatchLayerCommand(DrmHwc& hwc, int64_t display_handle,
+   // TODO: Per-frame metadata.
+   // TODO: Layer color transform.
+   // TODO: Layer cursor position.
+-  // TODO: Layer color.
+ }
+ 
+ // Display commands

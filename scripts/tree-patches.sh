@@ -5,7 +5,8 @@
 set -euo pipefail
 PROJ=/run/media/tempest3/android_drive/main
 LOS=$PROJ/src/lineage
-for tree in minigbm-upstream:external/minigbm-upstream t234-common:device/nvidia/t234-common; do
+for tree in minigbm-upstream:external/minigbm-upstream t234-common:device/nvidia/t234-common \
+            drm_hwcomposer-upstream:external/drm_hwcomposer-upstream; do
   for p in "$PROJ/orin-lineage/patches/${tree%%:*}"/*.patch; do
     [ -e "$p" ] || continue
     d="$LOS/${tree#*:}"
