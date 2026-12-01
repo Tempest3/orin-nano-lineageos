@@ -1,0 +1,79 @@
+--- a/gbm_mesa_driver/gbm_mesa_internals.cpp
++++ b/gbm_mesa_driver/gbm_mesa_internals.cpp
+@@ -443,6 +443,29 @@
+ 	return 0;
+ }
+ 
++/* orin: buffers that gbm can't express (YUV such as the soft decoders' YV12) and R8 blobs are allocated
++ * as a 4096-wide R8 2D texture (gbm_mesa_bo_create). Import and map them with that same shape: the old
++ * total_size x 1 R8 image (~3.1M texels wide for 1080p YV12) is far beyond the GPU's maximum image width,
++ * and NVK/NIL aborts building its descriptor when zink maps it (killed media.swcodec on the first frame).
++ * Returns true and sets the R8 shape when the buffer uses it. */
++static bool gbm_mesa_blob_shape(uint32_t format, uint32_t width, uint32_t height, uint64_t total_size,
++				bool gbm_format_known, int *out_width, int *out_height, uint32_t *out_stride)
++{
++	uint64_t bytes;
++
++	if (!gbm_format_known)
++		bytes = total_size;
++	else if (format == DRM_FORMAT_R8 && height == 1)
++		bytes = width;
++	else
++		return false;
++
++	*out_width = 4096;
++	*out_height = DIV_ROUND_UP(bytes, 4096);
++	*out_stride = 4096;
++	return true;
++}
++
+ int gbm_mesa_bo_import(struct bo *bo, struct drv_import_fd_data *data)
+ {
+ 	if (bo->priv) {
+@@ -462,15 +485,23 @@
+ 		uint32_t s_format = data->format;
+ 		int s_height = data->height;
+ 		int s_width = data->width;
+-		if (wr->get_gbm_format(s_format) == 0) {
+-			s_width = bo->meta.total_size;
+-			s_height = 1;
+-			s_format = DRM_FORMAT_R8;
++		uint32_t s_stride = data->strides[0];
++		/* drv_bo_import calls us before it fills bo->meta.total_size (still 0 here → a 0-sized
++		 * image, height - 1 underflows in NIL): take the size from the dma-buf, as drv.c does. */
++		uint64_t total_size = bo->meta.total_size;
++		if (total_size == 0) {
++			off_t end = lseek(data->fds[0], 0, SEEK_END);
++			lseek(data->fds[0], 0, SEEK_SET);
++			total_size = end > 0 ? (uint64_t)end : 0;
+ 		}
++		if (gbm_mesa_blob_shape(data->format, data->width, data->height, total_size,
++					wr->get_gbm_format(data->format) != 0, &s_width, &s_height,
++					&s_stride))
++			s_format = DRM_FORMAT_R8;
+ 
+ 		priv->drv = drv;
+-		priv->gbm_bo = wr->import(drv->gbm_dev, data->fds[0], s_width, s_height,
+-					  data->strides[0], data->format_modifier, s_format);
++		priv->gbm_bo = wr->import(drv->gbm_dev, data->fds[0], s_width, s_height, s_stride,
++					  data->format_modifier, s_format);
+ 	}
+ 
+ 	bo->priv = priv;
+@@ -504,13 +535,11 @@
+ 
+ 	void *buf = MAP_FAILED;
+ 
+-	uint32_t s_format = bo->meta.format;
+ 	int s_width = bo->meta.width;
+ 	int s_height = bo->meta.height;
+-	if (wr->get_gbm_format(s_format) == 0) {
+-		s_width = bo->meta.total_size;
+-		s_height = 1;
+-	}
++	uint32_t s_stride;
++	gbm_mesa_blob_shape(bo->meta.format, bo->meta.width, bo->meta.height, bo->meta.total_size,
++			    wr->get_gbm_format(bo->meta.format) != 0, &s_width, &s_height, &s_stride);
+ 
+ 	wr->map(priv->gbm_bo, s_width, s_height, &buf, &vma->priv);
+ 

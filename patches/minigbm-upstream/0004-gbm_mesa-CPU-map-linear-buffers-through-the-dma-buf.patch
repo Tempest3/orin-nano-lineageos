@@ -1,0 +1,158 @@
+--- a/gbm_mesa_driver/gbm_mesa_internals.cpp
++++ b/gbm_mesa_driver/gbm_mesa_internals.cpp
+@@ -43,6 +43,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <string>
++#include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
+@@ -466,6 +467,50 @@
+ 	return true;
+ }
+ 
++/* orin: vma->priv tag for mappings made directly on the dma-buf (gbm_mesa_bo_map). */
++static char gbm_mesa_direct_map_tag;
++
++/* vendor.minigbm.gbm_mesa.direct_map=0 restores the gbm_bo_map path (A/B tests). Read once. */
++static bool gbm_mesa_direct_map_enabled(void)
++{
++	static const bool enabled = property_get_bool("vendor.minigbm.gbm_mesa.direct_map", true);
++	return enabled;
++}
++
++static int gbm_mesa_dmabuf_sync(int fd, uint32_t map_flags, bool start)
++{
++	struct dma_buf_sync sync = {};
++	sync.flags = start ? DMA_BUF_SYNC_START : DMA_BUF_SYNC_END;
++	if (map_flags & BO_MAP_READ)
++		sync.flags |= DMA_BUF_SYNC_READ;
++	if (map_flags & BO_MAP_WRITE)
++		sync.flags |= DMA_BUF_SYNC_WRITE;
++	if (!(map_flags & BO_MAP_READ_WRITE))
++		sync.flags |= DMA_BUF_SYNC_RW;
++	int ret;
++	do {
++		ret = ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++	} while (ret && (errno == EINTR || errno == EAGAIN));
++	return ret ? -errno : 0;
++}
++
++/* Import the buffer into gbm for gbm_bo_map, in the shape it was allocated with. */
++static void gbm_mesa_import_for_map(GbmMesaBoPriv *priv, int fd, uint32_t format, uint32_t width,
++				    uint32_t height, uint32_t stride, uint64_t modifier,
++				    uint64_t total_size)
++{
++	auto wr = priv->drv->wrapper;
++	uint32_t s_format = format;
++	int s_width = width;
++	int s_height = height;
++	uint32_t s_stride = stride;
++	if (gbm_mesa_blob_shape(format, width, height, total_size, wr->get_gbm_format(format) != 0,
++				&s_width, &s_height, &s_stride))
++		s_format = DRM_FORMAT_R8;
++	priv->gbm_bo = wr->import(priv->drv->gbm_dev, fd, s_width, s_height, s_stride, modifier,
++				  s_format);
++}
++
+ int gbm_mesa_bo_import(struct bo *bo, struct drv_import_fd_data *data)
+ {
+ 	if (bo->priv) {
+@@ -481,27 +526,27 @@
+ 		// Mapping require importing by gbm_mesa
+ 		auto drv = gbm_mesa_get_or_init_driver(bo->drv, true);
+ 		auto wr = drv->wrapper;
+-
+-		uint32_t s_format = data->format;
+-		int s_height = data->height;
+-		int s_width = data->width;
+-		uint32_t s_stride = data->strides[0];
+-		/* drv_bo_import calls us before it fills bo->meta.total_size (still 0 here → a 0-sized
+-		 * image, height - 1 underflows in NIL): take the size from the dma-buf, as drv.c does. */
+-		uint64_t total_size = bo->meta.total_size;
+-		if (total_size == 0) {
+-			off_t end = lseek(data->fds[0], 0, SEEK_END);
+-			lseek(data->fds[0], 0, SEEK_SET);
+-			total_size = end > 0 ? (uint64_t)end : 0;
+-		}
+-		if (gbm_mesa_blob_shape(data->format, data->width, data->height, total_size,
+-					wr->get_gbm_format(data->format) != 0, &s_width, &s_height,
+-					&s_stride))
+-			s_format = DRM_FORMAT_R8;
+-
+ 		priv->drv = drv;
+-		priv->gbm_bo = wr->import(drv->gbm_dev, data->fds[0], s_width, s_height, s_stride,
+-					  data->format_modifier, s_format);
++
++		/* orin: LINEAR buffers are CPU-mapped through the dma-buf (gbm_mesa_bo_map), so the
++		 * gbm import (a full zink/NVK image + GPU VA map, redone for every buffer the codec2
++		 * block pool hands over, i.e. every frame) is deferred until a map really needs it. */
++		bool linear = data->format_modifier == DRM_FORMAT_MOD_LINEAR ||
++			      wr->get_gbm_format(data->format) == 0;
++		if (!(gbm_mesa_direct_map_enabled() && linear)) {
++			/* drv_bo_import calls us before it fills bo->meta.total_size (still 0 here →
++			 * a 0-sized image, height - 1 underflows in NIL): take the size from the
++			 * dma-buf, as drv.c does. */
++			uint64_t total_size = bo->meta.total_size;
++			if (total_size == 0) {
++				off_t end = lseek(data->fds[0], 0, SEEK_END);
++				lseek(data->fds[0], 0, SEEK_SET);
++				total_size = end > 0 ? (uint64_t)end : 0;
++			}
++			gbm_mesa_import_for_map(priv, data->fds[0], data->format, data->width,
++						data->height, data->strides[0], data->format_modifier,
++						total_size);
++		}
+ 	}
+ 
+ 	bo->priv = priv;
+@@ -531,7 +576,34 @@
+ 	vma->length = bo->meta.total_size;
+ 
+ 	auto priv = (GbmMesaBoPriv *)bo->priv;
+-	assert(priv->gbm_bo != nullptr);
++	if (!priv->drv)
++		priv->drv = drv;
++
++	/* orin: LINEAR → mmap the dma-buf itself (nvmap: page attributes from the handle's cache
++	 * flags) bracketed by DMA_BUF_IOCTL_SYNC, like dma_heap.c. The gbm path below costs a zink
++	 * map and, on unmap, a dri_flush = GPU submit + wait per lock/unlock (soft video decoders:
++	 * every frame). The layout is the same either way: drv maps planes with meta.strides. */
++	bool gbm_known = wr->get_gbm_format(bo->meta.format) != 0;
++	if (gbm_mesa_direct_map_enabled() && priv->fds[0].Get() >= 0 &&
++	    (bo->meta.format_modifier == DRM_FORMAT_MOD_LINEAR || !gbm_known) &&
++	    (priv->map_stride == 0 || priv->map_stride == bo->meta.strides[0])) {
++		int prot = PROT_READ | ((map_flags & BO_MAP_WRITE) ? PROT_WRITE : 0);
++		void *addr = mmap(nullptr, bo->meta.total_size, prot, MAP_SHARED, priv->fds[0].Get(), 0);
++		if (addr != MAP_FAILED) {
++			gbm_mesa_dmabuf_sync(priv->fds[0].Get(), map_flags, true);
++			vma->priv = &gbm_mesa_direct_map_tag;
++			return addr;
++		}
++		drv_loge("dma-buf mmap of %zu bytes failed (%d), falling back to gbm_bo_map",
++			 (size_t)bo->meta.total_size, errno);
++	}
++
++	if (!priv->gbm_bo)
++		gbm_mesa_import_for_map(priv, priv->fds[0].Get(), bo->meta.format, bo->meta.width,
++					bo->meta.height, bo->meta.strides[0], bo->meta.format_modifier,
++					bo->meta.total_size);
++	if (!priv->gbm_bo)
++		return MAP_FAILED;
+ 
+ 	void *buf = MAP_FAILED;
+ 
+@@ -552,6 +624,12 @@
+ 	auto wr = drv->wrapper;
+ 
+ 	auto priv = (GbmMesaBoPriv *)bo->priv;
++	if (vma->priv == &gbm_mesa_direct_map_tag) {
++		gbm_mesa_dmabuf_sync(priv->fds[0].Get(), vma->map_flags, false);
++		munmap(vma->addr, vma->length);
++		vma->priv = nullptr;
++		return 0;
++	}
+ 	assert(priv->gbm_bo != nullptr);
+ 	assert(vma->priv != nullptr);
+ 	wr->unmap(priv->gbm_bo, vma->priv);
