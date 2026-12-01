@@ -116,7 +116,10 @@ service orin_bootguard_arm /system/bin/sh -c "cat /metadata/orin_bootnext_sd.bin
     oneshot
     disabled
 
-service orin_bootguard_disarm /system/bin/sh -c "sleep 120; v=/sys/firmware/efi/efivars/BootNext-8be4df61-93ca-11d2-aa0d-00e098032b8c; chattr -i $$v; rm -f $$v && echo orin_bootguard: healthy, BootNext cleared > /dev/kmsg || echo orin_bootguard: disarm FAILED > /dev/kmsg"
+# Healthy after 120 s: clear BootNext=Ubuntu, and reset the UEFI L4TLauncher rootfs retry counter like Jetson
+# Linux's `nvbootctrl verify` (kernel gki 0002 exposes the PMC scratch fields). Without the reset, three
+# Android-only boots in a row exhaust it (RootfsRetryCountMax 3) → OS chain A unbootable → recovery boot loop.
+service orin_bootguard_disarm /system/bin/sh -c "sleep 120; v=/sys/firmware/efi/efivars/BootNext-8be4df61-93ca-11d2-aa0d-00e098032b8c; chattr -i $$v; rm -f $$v && echo orin_bootguard: healthy, BootNext cleared > /dev/kmsg || echo orin_bootguard: disarm FAILED > /dev/kmsg; p=/sys/devices/platform/bus@0/c360000.pmc; if echo 0x0 > $$p/rootfs_sr_magic && echo 0x0 > $$p/rootfs_retry_count_a && echo 0x0 > $$p/rootfs_retry_count_b; then echo orin_bootguard: L4T rootfs retry counter reset > /dev/kmsg; else echo orin_bootguard: rootfs retry reset FAILED > /dev/kmsg; fi"
     user root
     group root
     seclabel u:r:su:s0

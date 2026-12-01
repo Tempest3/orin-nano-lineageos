@@ -1,0 +1,95 @@
+diff --git a/drivers/soc/tegra/pmc.c b/drivers/soc/tegra/pmc.c
+index 034a2a535..ff8ab5f24 100644
+--- a/drivers/soc/tegra/pmc.c
++++ b/drivers/soc/tegra/pmc.c
+@@ -286,6 +286,8 @@ struct tegra_io_pad_soc {
+ 
+ struct tegra_pmc_regs {
+ 	unsigned int scratch0;
++	/* orin: L4T rootfs boot status (UEFI L4TLauncher retry counter), 0 = none */
++	unsigned int scratch_l0_21_0;
+ 	unsigned int rst_status;
+ 	unsigned int rst_source_shift;
+ 	unsigned int rst_source_mask;
+@@ -2215,6 +2217,65 @@ static void tegra_pmc_reset_sysfs_init(struct tegra_pmc *pmc)
+ 	}
+ }
+ 
++/*
++ * orin: L4T rootfs boot status, ported from NVIDIA's Jetson Linux tegra-pmc (same attribute names,
++ * fields and semantics, so `nvbootctrl verify`-style resets work unchanged). The UEFI L4TLauncher
++ * decrements a retry counter in this scratch register on every boot and boots its recovery kernel
++ * (marking the OS chain unbootable) when it reaches 0. Jetson Linux clears it after each good boot
++ * (nvbootctrl verify: rootfs_sr_magic, rootfs_retry_count_a/_b = 0 → UEFI re-arms the counter);
++ * Android must do the same or three Android-only boots in a row end in a recovery boot loop.
++ */
++#define ROOTFS_SR_MAGIC_MASK		0xFFFF
++#define ROOTFS_SR_MAGIC_SHIFT		0
++#define ROOTFS_RETRY_COUNT_B_MASK	0x3
++#define ROOTFS_RETRY_COUNT_B_SHIFT	18
++#define ROOTFS_RETRY_COUNT_A_MASK	0x3
++#define ROOTFS_RETRY_COUNT_A_SHIFT	20
++
++#define TEGRA_PMC_ROOTFS_ATTR_RW(name, mask, shift)					\
++static ssize_t name##_show(struct device *dev, struct device_attribute *attr,		\
++			   char *buf)							\
++{											\
++	u32 value = tegra_pmc_scratch_readl(pmc, pmc->soc->regs->scratch_l0_21_0);	\
++	return sprintf(buf, "%u\n", (value >> (shift)) & (mask));			\
++}											\
++static ssize_t name##_store(struct device *dev, struct device_attribute *attr,		\
++			    const char *buf, size_t count)				\
++{											\
++	unsigned long value;								\
++	u32 reg;									\
++	int ret = kstrtoul(buf, 0, &value);						\
++	if (ret)									\
++		return ret;								\
++	if (value > (mask))								\
++		return -EINVAL;								\
++	reg = tegra_pmc_scratch_readl(pmc, pmc->soc->regs->scratch_l0_21_0);		\
++	reg &= ~((u32)(mask) << (shift));						\
++	reg |= ((u32)value & (mask)) << (shift);					\
++	tegra_pmc_scratch_writel(pmc, reg, pmc->soc->regs->scratch_l0_21_0);		\
++	return count;									\
++}											\
++static DEVICE_ATTR_RW(name)
++
++TEGRA_PMC_ROOTFS_ATTR_RW(rootfs_sr_magic, ROOTFS_SR_MAGIC_MASK, ROOTFS_SR_MAGIC_SHIFT);
++TEGRA_PMC_ROOTFS_ATTR_RW(rootfs_retry_count_b, ROOTFS_RETRY_COUNT_B_MASK,
++			 ROOTFS_RETRY_COUNT_B_SHIFT);
++TEGRA_PMC_ROOTFS_ATTR_RW(rootfs_retry_count_a, ROOTFS_RETRY_COUNT_A_MASK,
++			 ROOTFS_RETRY_COUNT_A_SHIFT);
++
++static void tegra_pmc_rootfs_sysfs_init(struct tegra_pmc *pmc)
++{
++	struct device *dev = pmc->dev;
++
++	if (!pmc->soc->regs->scratch_l0_21_0 || (!pmc->scratch && !pmc->tz_only))
++		return;
++
++	if (device_create_file(dev, &dev_attr_rootfs_sr_magic) ||
++	    device_create_file(dev, &dev_attr_rootfs_retry_count_a) ||
++	    device_create_file(dev, &dev_attr_rootfs_retry_count_b))
++		dev_warn(dev, "failed to create rootfs status attributes\n");
++}
++
+ static int tegra_pmc_irq_translate(struct irq_domain *domain,
+ 				   struct irq_fwspec *fwspec,
+ 				   unsigned long *hwirq,
+@@ -2986,6 +3047,7 @@ static int tegra_pmc_probe(struct platform_device *pdev)
+ 	tegra_pmc_init_tsense_reset(pmc);
+ 
+ 	tegra_pmc_reset_sysfs_init(pmc);
++	tegra_pmc_rootfs_sysfs_init(pmc);
+ 
+ 	err = tegra_pmc_pinctrl_init(pmc);
+ 	if (err)
+@@ -4159,6 +4221,7 @@ static const struct pinctrl_pin_desc tegra234_pin_descs[] = {
+ 
+ static const struct tegra_pmc_regs tegra234_pmc_regs = {
+ 	.scratch0 = 0x2000,
++	.scratch_l0_21_0 = 0x3a8,	/* orin: as NVIDIA's Jetson Linux tegra-pmc */
+ 	.rst_status = 0x70,
+ 	.rst_source_shift = 0x2,
+ 	.rst_source_mask = 0xfc,
