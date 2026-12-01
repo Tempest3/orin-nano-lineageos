@@ -20,6 +20,12 @@ IMPLICIT_INTREE = [
 ]
 
 
+# In-tree vendor modules we build in addition to tegra-build's lists (enabled in tegra234.fragment).
+EXTRA_INTREE = [
+    "fs/efivarfs/efivarfs.ko",
+]
+
+
 def block(name):
     m = re.search(r"^%s = \[.*?^\]\n" % name, src, re.S | re.M)
     if not m:
@@ -65,7 +71,7 @@ kernel_build(
     kmi_symbol_list = "//vendor/nvidia/kernel:gki/aarch64/symbols/tegra",
     make_goals = ["modules"],
     makefile = "//vendor/nvidia/kernel:Makefile",
-    module_outs = _TEGRA_MODULES_LIST + _TEGRA_K618_MODULES_LIST,
+    module_outs = _TEGRA_MODULES_LIST + _TEGRA_K618_MODULES_LIST + ''' + repr(EXTRA_INTREE).replace("'", '"') + ''',
     module_implicit_outs = ''' + repr(IMPLICIT_INTREE).replace("'", '"') + ''',
     pre_defconfig_fragments = ["tegra234.fragment"],
     strip_modules = True,

@@ -129,12 +129,20 @@ if "orin-lineage: nvidia-oot headers" not in s:
                                            "virt.tegra.includes", "pci.includes")), 1)
     open(p, "w").write(s); print("patched nvgpu BUILD.bazel (nvidia-oot headers)")
 PY
-# Source fixes (patches/kernel/<tree>/*.patch), applied once (reverse-check makes this idempotent).
-for tree in nvidia-oot:ootm/nvidia-public nvgpu:nvgpu nvdisplay:nvdisplay; do
-  for p in "$PROJ/orin-lineage/patches/kernel/${tree%%:*}"/*.patch; do
-    [ -e "$p" ] || continue
-    d="$K/${tree#*:}"
-    if git -C "$d" apply --reverse --check "$p" 2>/dev/null; then echo "already applied: ${p##*/}"
+# Source fixes (patches/kernel/<tree>/*.patch), applied once, in order. Idempotent as a series: the last patch that
+# reverse-applies marks everything up to it as applied (an earlier patch can fail its own reverse-check when a later
+# one edits the same lines, e.g. nvdisplay 0005 under 0010).
+for tree in nvidia-oot:ootm/nvidia-public nvgpu:nvgpu nvdisplay:nvdisplay gki:vendor/nvidia/kernel; do
+  d="$K/${tree#*:}"
+  ps=("$PROJ/orin-lineage/patches/kernel/${tree%%:*}"/*.patch)
+  [ -e "${ps[0]}" ] || continue
+  last=-1
+  for ((i = ${#ps[@]} - 1; i >= 0; i--)); do
+    if git -C "$d" apply --reverse --check "${ps[i]}" 2>/dev/null; then last=$i; break; fi
+  done
+  for ((i = 0; i < ${#ps[@]}; i++)); do
+    p=${ps[i]}
+    if [ $i -le $last ]; then echo "already applied: ${p##*/}"
     else git -C "$d" apply "$p" && echo "applied: ${p##*/}"; fi
   done
 done

@@ -6,6 +6,10 @@ CONFIG_BT_HCIBTUSB=m
 # CEC
 CONFIG_CEC_TEGRA=m
 
+# UEFI variables (orin-lineage): /sys/firmware/efi/efivars for the boot guard / reboot-to-Ubuntu
+# (BootNext). GKI has it off; concord ships it as a vendor module too.
+CONFIG_EFIVAR_FS=m
+
 # Cpufreq
 CONFIG_CPUFREQ_DT=m
 CONFIG_ARM_TEGRA124_CPUFREQ=m

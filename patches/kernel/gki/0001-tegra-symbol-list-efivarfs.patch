@@ -1,0 +1,67 @@
+diff --git a/gki/aarch64/symbols/tegra b/gki/aarch64/symbols/tegra
+index 7f0e13e89..760d7362a 100644
+--- a/gki/aarch64/symbols/tegra
++++ b/gki/aarch64/symbols/tegra
+@@ -1250,6 +1250,62 @@
+   devm_clk_bulk_get_all_enabled
+   of_fwnode_ops
+ 
++# required by efivarfs.ko
++  blocking_notifier_chain_register
++  blocking_notifier_chain_unregister
++  d_add
++  d_alloc
++  d_instantiate
++  d_make_root
++  down_write
++  drop_nlink
++  efi_status_to_err
++  efivar_get_next_variable
++  efivar_get_variable
++  efivar_is_available
++  efivar_lock
++  efivar_ops_nh
++  efivar_query_variable_info
++  efivar_set_variable_locked
++  efivar_supports_writes
++  efivar_unlock
++  fileattr_fill_flags
++  find_next_child
++  fs_param_is_gid
++  fs_param_is_uid
++  __fs_parse
++  get_next_ino
++  get_tree_single
++  guid_parse
++  hex_to_bin
++  inc_nlink
++  inode_init_once
++  inode_just_drop
++  inode_set_ctime_current
++  inode_set_flags
++  iput
++  kill_litter_super
++  __mark_inode_dirty
++  new_inode
++  overflowgid
++  overflowuid
++  register_filesystem
++  setattr_copy
++  setattr_prepare
++  set_default_d_op
++  simple_dir_operations
++  simple_inode_init_ts
++  simple_lookup
++  simple_recursive_removal
++  try_lookup_noperm
++  ucs2_as_utf8
++  ucs2_strnlen
++  ucs2_strsize
++  ucs2_utf8size
++  unregister_filesystem
++  up_write
++  uuid_is_valid
++
+ # required by gpio-pca953x.ko
+   __bitmap_complement
+   __bitmap_or
