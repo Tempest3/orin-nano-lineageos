@@ -59,3 +59,7 @@ PRODUCT_COPY_FILES += \
 # orin-lineage/manifests/orin-device.xml). Installs to product; first boot needs a wiped userdata (nvme-install
 # formats it). Play certification: register the GSF ID at google.com/android/uncertified (2026-11-29).
 $(call inherit-product, vendor/gapps/arm64/arm64-vendor.mk)
+
+# orinvnc: native VNC server (vnc/; LibVNCServer from external/libvncserver, local manifest orin-vnc.xml).
+# Off until persist.orinvnc.enable=1 and a password file exist; Tailscale + localhost only.
+PRODUCT_PACKAGES += orinvnc

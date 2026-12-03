@@ -1,0 +1,2 @@
+/system_ext/bin/orinvnc      u:object_r:orinvnc_exec:s0
+/data/misc/orinvnc(/.*)?     u:object_r:orinvnc_data_file:s0

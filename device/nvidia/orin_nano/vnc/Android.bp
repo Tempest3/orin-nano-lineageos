@@ -1,0 +1,38 @@
+// orinvnc: native VNC server (notes: decisions.md 2026-12-03). GPL-2.0-or-later (links LibVNCServer).
+
+package {
+    default_applicable_licenses: ["device_nvidia_orin_nano_vnc_license"],
+}
+
+license {
+    name: "device_nvidia_orin_nano_vnc_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-GPL-2.0-or-later"],
+}
+
+cc_binary {
+    name: "orinvnc",
+    system_ext_specific: true,
+    init_rc: ["orinvnc.rc"],
+    srcs: [
+        "src/Capture.cpp",
+        "src/Input.cpp",
+        "src/main.cpp",
+    ],
+    static_libs: ["libvncserver_orin"],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libcutils",
+        "libgui",
+        "liblog",
+        "libui",
+        "libutils",
+        "libz",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+}

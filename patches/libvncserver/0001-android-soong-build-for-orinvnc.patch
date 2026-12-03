@@ -1,0 +1,141 @@
+diff --git a/Android.bp b/Android.bp
+new file mode 100644
+index 0000000..2fc2263
+--- /dev/null
++++ b/Android.bp
+@@ -0,0 +1,75 @@
++// LibVNCServer for orinvnc (orin-lineage patches/libvncserver). Server side only: ZRLE/zlib, built-in
++// crypto (VNC auth), no TLS (reached over Tailscale or localhost only), no JPEG/Tight, no websockets.
++
++package {
++    default_applicable_licenses: ["external_libvncserver_license"],
++}
++
++license {
++    name: "external_libvncserver_license",
++    visibility: [":__subpackages__"],
++    license_kinds: ["SPDX-license-identifier-GPL-2.0-or-later"],
++    license_text: ["COPYING"],
++}
++
++cc_library_static {
++    name: "libvncserver_orin",
++    system_ext_specific: true,
++    export_include_dirs: [
++        "android",
++        "include",
++    ],
++    local_include_dirs: [
++        "src/libvncserver",
++        "src/common",
++    ],
++    srcs: [
++        "src/libvncserver/main.c",
++        "src/libvncserver/rfbserver.c",
++        "src/libvncserver/rfbregion.c",
++        "src/libvncserver/auth.c",
++        "src/libvncserver/sockets.c",
++        "src/libvncserver/stats.c",
++        "src/libvncserver/corre.c",
++        "src/libvncserver/hextile.c",
++        "src/libvncserver/rre.c",
++        "src/libvncserver/translate.c",
++        "src/libvncserver/cutpaste.c",
++        "src/libvncserver/httpd.c",
++        "src/libvncserver/cursor.c",
++        "src/libvncserver/font.c",
++        "src/libvncserver/draw.c",
++        "src/libvncserver/selbox.c",
++        "src/libvncserver/cargs.c",
++        "src/libvncserver/ultra.c",
++        "src/libvncserver/scale.c",
++        "src/libvncserver/rfbssl_none.c",
++        "src/libvncserver/zlib.c",
++        "src/libvncserver/zrle.c",
++        "src/libvncserver/zrleoutstream.c",
++        "src/libvncserver/zrlepalettehelper.c",
++        "src/common/vncauth.c",
++        "src/common/sockets.c",
++        "src/common/minilzo.c",
++        "src/common/crypto_included.c",
++        "src/common/sha1.c",
++        "src/common/d3des.c",
++    ],
++    shared_libs: ["libz"],
++    export_shared_lib_headers: ["libz"],
++    cflags: [
++        "-DLIBVNCSERVER_HAVE_LIBZ",
++        "-Wno-unused-parameter",
++        "-Wno-unused-variable",
++        "-Wno-unused-function",
++        "-Wno-unused-but-set-variable",
++        "-Wno-sign-compare",
++        "-Wno-missing-field-initializers",
++        "-Wno-implicit-fallthrough",
++        "-Wno-deprecated-declarations",
++        "-Wno-pointer-sign",
++        "-Wno-incompatible-pointer-types-discards-qualifiers",
++        "-Wno-format",
++        "-Wno-error",
++    ],
++}
+diff --git a/android/rfb/rfbconfig.h b/android/rfb/rfbconfig.h
+new file mode 100644
+index 0000000..d785b26
+--- /dev/null
++++ b/android/rfb/rfbconfig.h
+@@ -0,0 +1,54 @@
++#ifndef _RFB_RFBCONFIG_H
++#define _RFB_RFBCONFIG_H 1
++
++/* Hand-written for Android (bionic, arm64/x86_64) in place of the CMake-generated rfbconfig.h:
++ * soong cannot run CMake's configure checks. Matches what CMake detects on Android with zlib, no JPEG,
++ * no TLS, built-in crypto (orin-lineage patches/libvncserver). */
++
++#define LIBVNCSERVER_ALLOW24BPP 1
++#define LIBVNCSERVER_HAVE_DIRENT_H 1
++#define LIBVNCSERVER_HAVE_ENDIAN_H 1
++#define LIBVNCSERVER_HAVE_FCNTL_H 1
++#define LIBVNCSERVER_HAVE_GETTIMEOFDAY 1
++#define LIBVNCSERVER_HAVE_GETHOSTBYNAME 1
++#define LIBVNCSERVER_HAVE_GETHOSTNAME 1
++#define LIBVNCSERVER_HAVE_INET_NTOA 1
++#define LIBVNCSERVER_HAVE_MEMMOVE 1
++#define LIBVNCSERVER_HAVE_MEMSET 1
++#define LIBVNCSERVER_HAVE_MKFIFO 1
++#define LIBVNCSERVER_HAVE_SELECT 1
++#define LIBVNCSERVER_HAVE_SOCKET 1
++#define LIBVNCSERVER_HAVE_STRCHR 1
++#define LIBVNCSERVER_HAVE_STRCSPN 1
++#define LIBVNCSERVER_HAVE_STRDUP 1
++#define LIBVNCSERVER_HAVE_STRERROR 1
++#define LIBVNCSERVER_HAVE_STRSTR 1
++#define LIBVNCSERVER_HAVE_LIBPTHREAD 1
++#define LIBVNCSERVER_HAVE_LIBZ 1
++#define LIBVNCSERVER_HAVE_NETINET_IN_H 1
++#define LIBVNCSERVER_HAVE_SYS_SOCKET_H 1
++#define LIBVNCSERVER_HAVE_SYS_STAT_H 1
++#define LIBVNCSERVER_HAVE_SYS_TIME_H 1
++#define LIBVNCSERVER_HAVE_SYS_TYPES_H 1
++#define LIBVNCSERVER_HAVE_SYS_WAIT_H 1
++#define LIBVNCSERVER_HAVE_SYS_UIO_H 1
++#define LIBVNCSERVER_HAVE_SYS_RESOURCE_H 1
++#define LIBVNCSERVER_HAVE_UNISTD_H 1
++#define LIBVNCSERVER_HAVE_VPRINTF 1
++#define LIBVNCSERVER_HAVE_MMAP 1
++#define LIBVNCSERVER_HAVE_FORK 1
++#define LIBVNCSERVER_HAVE_WORKING_FORK 1
++#define LIBVNCSERVER_IPv6 1
++
++#define LIBVNCSERVER_PACKAGE_STRING "LibVNCServer 0.9.15"
++#define LIBVNCSERVER_PACKAGE_VERSION "0.9.15"
++#define LIBVNCSERVER_VERSION "0.9.15"
++#define LIBVNCSERVER_VERSION_MAJOR "0"
++#define LIBVNCSERVER_VERSION_MINOR "9"
++#define LIBVNCSERVER_VERSION_PATCHLEVEL "15"
++
++#define HAVE_LIBVNCSERVER_PID_T 1
++#define HAVE_LIBVNCSERVER_SIZE_T 1
++#define HAVE_LIBVNCSERVER_SOCKLEN_T 1
++
++#endif /* _RFB_RFBCONFIG_H */

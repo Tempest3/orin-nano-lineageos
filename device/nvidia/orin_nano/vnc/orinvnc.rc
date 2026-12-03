@@ -1,0 +1,21 @@
+# orinvnc: native VNC server. Off by default; enable with (as root):
+#   echo -n '<password>' > /data/misc/orinvnc/password; chmod 600 ...; chown graphics:graphics ...
+#   setprop persist.orinvnc.enable 1
+# graphics: allowed to create a secure virtual display and mirror the screen (SurfaceFlinger);
+# uhid: /dev/uinput (0660 uhid); inet: TCP sockets.
+
+on post-fs-data
+    mkdir /data/misc/orinvnc 0700 graphics graphics
+
+service orinvnc /system_ext/bin/orinvnc
+    class late_start
+    user graphics
+    group graphics uhid inet
+    disabled
+
+# Fires when either property changes while both hold.
+on property:sys.boot_completed=1 && property:persist.orinvnc.enable=1
+    start orinvnc
+
+on property:persist.orinvnc.enable=0
+    stop orinvnc
