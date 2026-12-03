@@ -1,0 +1,80 @@
+diff --git a/drm/ResourceManager.cpp b/drm/ResourceManager.cpp
+index af79c9f..cd9e478 100644
+--- a/drm/ResourceManager.cpp
++++ b/drm/ResourceManager.cpp
+@@ -270,12 +270,41 @@ auto ResourceManager::GetTimeMonotonicNs() -> int64_t {
+ void ResourceManager::UpdateFrontendDisplays() {
+   auto ordered_connectors = GetOrderedConnectors();
+ 
++  // Session display mode, latched at the first call (composer start):
++  //   persist.vendor.hwc.drm.display_mode=monitor: follow hotplug (upstream).
++  //   =headless (or persist.vendor.hwc.drm.force_headless=1): drive no
++  //     monitor, always use the headless display (remote-viewed device).
++  //   =auto (default): a connector reporting connected at start (no EDID
++  //     requirement) -> monitor session as above (replug recovers); none ->
++  //     headless for the whole session; later hotplugs are ignored so the
++  //     primary display never changes resolution under Android/VNC.
++  static const bool kHeadlessSession = [&ordered_connectors] {
++    const auto mode = Properties::DisplayMode();
++    const bool force = Properties::ForceHeadless();
++    bool headless = false;
++    if (force || mode == "headless") {
++      headless = true;
++    } else if (mode != "monitor") {
++      if (mode != "auto")
++        ALOGE("Unknown persist.vendor.hwc.drm.display_mode '%s', using auto",
++              mode.c_str());
++      headless = true;
++      for (auto *conn : ordered_connectors) {
++        conn->UpdateModes();
++        if (conn->IsConnected()) {
++          headless = false;
++          break;
++        }
++      }
++    }
++    ALOGI("Display mode '%s'%s: %s session", mode.c_str(),
++          force ? " (force_headless)" : "", headless ? "headless" : "monitor");
++    return headless;
++  }();
++
+   for (auto *conn : ordered_connectors) {
+     conn->UpdateModes();
+-    // persist.vendor.hwc.drm.force_headless=1: drive no monitor, always use the
+-    // headless display (remote-viewed device; read once per composer start).
+-    static const bool kForceHeadless = Properties::ForceHeadless();
+-    auto connected = conn->IsConnected() && !kForceHeadless;
++    auto connected = conn->IsConnected() && !kHeadlessSession;
+     auto attached = attached_pipelines_.count(conn) != 0;
+ 
+     if (connected != attached) {
+diff --git a/utils/properties.cpp b/utils/properties.cpp
+index 73f6a34..e1cac01 100644
+--- a/utils/properties.cpp
++++ b/utils/properties.cpp
+@@ -178,6 +178,12 @@ auto Properties::ForceHeadless() -> bool {
+   return (property_get_bool("persist.vendor.hwc.drm.force_headless", 0) != 0);
+ }
+ 
++auto Properties::DisplayMode() -> std::string {
++  char buf[PROPERTY_VALUE_MAX] = {};
++  property_get("persist.vendor.hwc.drm.display_mode", buf, "auto");
++  return {buf};
++}
++
+ auto Properties::EnableVirtualDisplay() -> bool {
+   return (property_get_bool("vendor.hwc.drm.enable_virtual_display", 0) != 0);
+ }
+diff --git a/utils/properties.h b/utils/properties.h
+index fc5e102..2b67fab 100644
+--- a/utils/properties.h
++++ b/utils/properties.h
+@@ -39,6 +39,8 @@ class Properties {
+   static auto HeadlessDpi() -> int;
+   /* Ignore connected monitors: always run the headless display */
+   static auto ForceHeadless() -> bool;
++  /* Display mode "auto" (default), "headless" or "monitor" */
++  static auto DisplayMode() -> std::string;
+   static auto EnableVirtualDisplay() -> bool;
+   static auto EnableExternalDisplays() -> bool;
+   static auto EnableHdcpOnHotplug() -> bool;
