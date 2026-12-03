@@ -31,7 +31,9 @@ struct DisplayGeometry {
     bool operator!=(const DisplayGeometry& o) const { return !(*this == o); }
 };
 
-class Capture : public android::ConsumerBase::FrameAvailableListener {
+// Not a RefBase itself: the BufferQueue promotes its listener to sp<> and frees it at the last decStrong, so the
+// listener is a separate heap object (a static Capture as listener aborted in free(), boot 63 tombstone_24).
+class Capture {
   public:
     // Reads the main display's current geometry. Returns false if no physical display is found.
     static bool queryGeometry(DisplayGeometry* out);
@@ -42,30 +44,50 @@ class Capture : public android::ConsumerBase::FrameAvailableListener {
     void stop();
     bool running() const { return mDisplayToken != nullptr; }
 
+    // SurfaceFlinger composes the virtual display only when content changes, and its first frame after start is
+    // none at all (boot 63: picture appeared only after a swipe). Forces compositions via a tiny layer change.
+    void kick(bool phase);
+
     // If a new frame arrived: copies the newest one into fb (width*4 bytes per row, RGBX) and calls
     // dirty(x1, y1, x2, y2) for each 32x32 tile that changed. Returns true if a frame was consumed.
     template <typename DirtyFn>
     bool update(uint8_t* fb, DirtyFn dirty);
 
-    void onFrameAvailable(const android::BufferItem& item) override;
-
   private:
+    struct FrameListener : public android::ConsumerBase::FrameAvailableListener {
+        std::atomic<bool> available{false};
+        void onFrameAvailable(const android::BufferItem&) override { available = true; }
+    };
+
     bool lockNewest(android::CpuConsumer::LockedBuffer* out);
 
+    android::sp<FrameListener> mListener;
     android::sp<android::CpuConsumer> mConsumer;
     android::sp<android::IBinder> mDisplayToken;
     android::sp<android::SurfaceControl> mMirrorRoot;
+    android::sp<android::SurfaceControl> mNudge;
     uint32_t mWidth = 0;
     uint32_t mHeight = 0;
-    std::atomic<bool> mFrameAvailable{false};
+    uint32_t mLogicalWidth = 0;
+    uint32_t mLogicalHeight = 0;
     bool mFirstFrame = true;
+
+  public:
+    // Debug stats (logged by main every 2 s while a client is connected).
+    uint32_t mStatFrames = 0, mStatAvail = 0, mStatLockFail = 0, mStatCenter = 0;
+    int32_t mStatFormat = 0;
+    uint32_t mStatStride = 0, mStatW = 0, mStatH = 0;
 };
 
 template <typename DirtyFn>
 bool Capture::update(uint8_t* fb, DirtyFn dirty) {
-    if (!mConsumer || !mFrameAvailable.exchange(false)) return false;
+    if (!mConsumer || !mListener->available.exchange(false)) return false;
+    ++mStatAvail;
     android::CpuConsumer::LockedBuffer buf;
-    if (!lockNewest(&buf)) return false;
+    if (!lockNewest(&buf)) {
+        ++mStatLockFail;
+        return false;
+    }
 
     constexpr uint32_t kTile = 32;
     const uint32_t w = std::min(mWidth, buf.width);
@@ -89,6 +111,14 @@ bool Capture::update(uint8_t* fb, DirtyFn dirty) {
         }
     }
     mFirstFrame = false;
+    ++mStatFrames;
+    mStatFormat = buf.format;
+    mStatStride = buf.stride;
+    mStatW = buf.width;
+    mStatH = buf.height;
+    if (buf.data && h > 0 && w > 0) {
+        memcpy(&mStatCenter, buf.data + (h / 2) * srcStride + (w / 2) * 4, 4);
+    }
     mConsumer->unlockBuffer(buf);
     return true;
 }

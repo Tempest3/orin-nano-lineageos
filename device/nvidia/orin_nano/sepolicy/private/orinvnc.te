@@ -17,7 +17,8 @@ hal_client_domain(orinvnc, hal_graphics_allocator)
 # uinput touchscreen + keyboard.
 allow orinvnc uhid_device:chr_file rw_file_perms;
 
-# TCP listeners on localhost and the Tailscale address; SIOCGIFADDR to find the latter.
+# TCP listeners on localhost and the Tailscale address; getifaddrs (netlink) to find the latter.
+allow orinvnc self:netlink_route_socket { create bind read write getattr nlmsg_read };
 net_domain(orinvnc)
 allow orinvnc self:tcp_socket { create_stream_socket_perms };
 allow orinvnc port:tcp_socket name_bind;

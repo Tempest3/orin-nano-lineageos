@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <random>
 
+#include <android/gui/ISurfaceComposerClient.h>
 #include <log/log.h>
 #include <ui/DisplayMode.h>
 #include <ui/PixelFormat.h>
@@ -58,7 +59,8 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     consumer->setName(android::String8("orinvnc"));
     consumer->setDefaultBufferSize(width, height);
     consumer->setDefaultBufferFormat(android::PIXEL_FORMAT_RGBA_8888);
-    consumer->setFrameAvailableListener(this);
+    mListener = android::sp<FrameListener>::make();
+    consumer->setFrameAvailableListener(mListener);
 
     // Secure: FLAG_SECURE content (lock screen, permission dialogs) is rendered instead of blacked out.
     sp<IBinder> dpy = SurfaceComposerClient::createVirtualDisplay("orinvnc", /*isSecure=*/true,
@@ -87,17 +89,45 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
         return false;
     }
     t.setLayerStack(mirror, layerStack);
+    sp<android::SurfaceControl> nudge = SurfaceComposerClient::getDefault()->createSurface(
+            android::String8("orinvnc-nudge"), 1, 1, android::PIXEL_FORMAT_RGBA_8888,
+            android::gui::ISurfaceComposerClient::eFXSurfaceEffect);
+    if (nudge != nullptr) {
+        t.setLayerStack(nudge, layerStack);
+        t.setLayer(nudge, 0x7fffffff);
+        t.setCrop(nudge, Rect(1, 1));
+        t.setColor(nudge, android::half3(0, 0, 0));
+        t.setAlpha(nudge, 0.004f);
+        t.show(nudge);
+    } else {
+        ALOGW("capture: no nudge layer; the first picture waits for a screen change");
+    }
     t.apply();
+    mNudge = nudge;
 
     mConsumer = consumer;
     mDisplayToken = dpy;
     mMirrorRoot = mirror;
     mWidth = width;
     mHeight = height;
+    mLogicalWidth = geometry.logicalWidth;
+    mLogicalHeight = geometry.logicalHeight;
     mFirstFrame = true;
     ALOGI("capture: %ux%u from %ux%u (rotation %d), max %.0f fps, secure", width, height,
           geometry.logicalWidth, geometry.logicalHeight, static_cast<int>(geometry.orientation), maxFps);
     return true;
+}
+
+// A changed projection marks the whole display dirty. shrink=true nudges it by 2 rows, false restores it (that
+// frame is the one that stays). main calls them in separate loop rounds so SurfaceFlinger composes both.
+// A projection change did not make SurfaceFlinger compose (boot 63: 0 frames until a swipe). A layer change does:
+// a 1x1 effect layer on our own layer stack (only in the VNC picture, never on the real display) whose alpha
+// alternates between two practically invisible values.
+void Capture::kick(bool phase) {
+    if (mNudge == nullptr) return;
+    SurfaceComposerClient::Transaction t;
+    t.setAlpha(mNudge, phase ? 0.008f : 0.004f);  // created at 0.004: phase 1 changes it, phase 2 restores
+    t.apply();
 }
 
 void Capture::stop() {
@@ -107,15 +137,12 @@ void Capture::stop() {
         ALOGI("capture: stopped");
     }
     mMirrorRoot.clear();
+    mNudge.clear();
     if (mConsumer != nullptr) {
         mConsumer->abandon();
         mConsumer.clear();
     }
-    mFrameAvailable = false;
-}
-
-void Capture::onFrameAvailable(const BufferItem& /*item*/) {
-    mFrameAvailable = true;
+    mListener.clear();
 }
 
 // Locks the newest queued frame, dropping older ones (the client only ever needs the latest picture).

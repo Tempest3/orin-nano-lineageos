@@ -6,7 +6,7 @@
 //    from a root-only file. Re-binds when the Tailscale address appears or changes.
 // Properties (read at start unless noted):
 //  persist.orinvnc.port         TCP port (default 5901 while testing side by side with droidVNC-NG)
-//  persist.orinvnc.interface    Tailscale interface (default tun1; checked every 2 s)
+//  persist.orinvnc.interface    restrict to this interface (default: any, 100.64.0.0/10 only; checked every 2 s)
 //  persist.orinvnc.scale        framebuffer scale, 0.25-1.0 (default 1.0)
 //  persist.orinvnc.max_fps      capture rate cap (default 30)
 //  persist.orinvnc.right_button "back" = right click sends BACK (read per click; default: ignored)
@@ -14,6 +14,7 @@
 
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -65,6 +66,8 @@ int gClients = 0;
 float gScale = 1.0f;
 float gMaxFps = 30.0f;
 char* gPasswords[2] = {nullptr, nullptr};
+int gKickPhase = 0;
+std::chrono::steady_clock::time_point gKickAt;
 
 void onSignal(int) {
     gStop = 1;
@@ -109,6 +112,16 @@ void startCapture() {
     fbSize(gGeometry, &w, &h);
     if (!gCapture.start(gGeometry, w, h, gMaxFps)) return;
     gInput.setGeometry(gGeometry, w, h);
+    gKickPhase = 1;
+    gKickAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+}
+
+// Forced redraw after a capture start (Capture::kick): nudge, then restore in a later round.
+void runKick() {
+    if (gKickPhase == 0 || std::chrono::steady_clock::now() < gKickAt) return;
+    gCapture.kick(gKickPhase == 1);
+    gKickPhase = gKickPhase == 1 ? 2 : 0;
+    gKickAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
 }
 
 // Display rotated or mode changed: new framebuffer size for the clients, new capture.
@@ -153,16 +166,20 @@ void keyEvent(rfbBool down, rfbKeySym keysym, rfbClientPtr) {
     gInput.key(down, keysym);
 }
 
-in_addr_t interfaceAddress(const std::string& name) {
-    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (s < 0) return 0;
-    ifreq ifr{};
-    strlcpy(ifr.ifr_name, name.c_str(), sizeof(ifr.ifr_name));
+// The Tailscale address: on the named interface if one is set, else the first IPv4 address in Tailscale's
+// 100.64.0.0/10 range on any interface (the VPN interface is renamed when Tailscale restarts: tun1 → tun0,
+// boot 63). Never a LAN address.
+in_addr_t tailscaleAddress(const std::string& name) {
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return 0;
     in_addr_t addr = 0;
-    if (ioctl(s, SIOCGIFADDR, &ifr) == 0) {
-        addr = reinterpret_cast<sockaddr_in*>(&ifr.ifr_addr)->sin_addr.s_addr;
+    for (ifaddrs* i = list; i != nullptr && addr == 0; i = i->ifa_next) {
+        if (i->ifa_addr == nullptr || i->ifa_addr->sa_family != AF_INET) continue;
+        if (!name.empty() && name != i->ifa_name) continue;
+        const in_addr_t a = reinterpret_cast<sockaddr_in*>(i->ifa_addr)->sin_addr.s_addr;
+        if ((ntohl(a) & 0xffc00000u) == 0x64400000u) addr = a;  // 100.64.0.0/10
     }
-    close(s);
+    freeifaddrs(list);
     return addr;
 }
 
@@ -230,7 +247,7 @@ int main() {
     }
 
     const int port = GetIntProperty("persist.orinvnc.port", 5901, 1, 65535);
-    const std::string tsInterface = GetProperty("persist.orinvnc.interface", "tun1");
+    const std::string tsInterface = GetProperty("persist.orinvnc.interface", "");
     if (!android::base::ParseFloat(GetProperty("persist.orinvnc.scale", "1.0"), &gScale, 0.25f, 1.0f)) gScale = 1.0f;
     gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 30, 1, 120));
 
@@ -267,7 +284,7 @@ int main() {
     applyGeometry(geometry);
 
     Listener loopback{"localhost"};
-    Listener tailscale{tsInterface};
+    Listener tailscale{"tailscale"};
     updateListener(&loopback, htonl(INADDR_LOOPBACK), port);
 
     auto nextCheck = std::chrono::steady_clock::time_point{};
@@ -275,10 +292,15 @@ int main() {
         const auto now = std::chrono::steady_clock::now();
         if (now >= nextCheck) {
             nextCheck = now + std::chrono::seconds(2);
-            updateListener(&tailscale, interfaceAddress(tsInterface), port);
+            updateListener(&tailscale, tailscaleAddress(tsInterface), port);
             if (loopback.fd < 0) updateListener(&loopback, htonl(INADDR_LOOPBACK), port);
             DisplayGeometry g;
             if (Capture::queryGeometry(&g) && g != gGeometry) applyGeometry(g);
+            if (gClients > 0) {  // DEBUG stats
+                ALOGI("stats: avail %u lockfail %u frames %u fmt %d %ux%u stride %u center %08x", gCapture.mStatAvail,
+                      gCapture.mStatLockFail, gCapture.mStatFrames, gCapture.mStatFormat, gCapture.mStatW,
+                      gCapture.mStatH, gCapture.mStatStride, gCapture.mStatCenter);
+            }
         }
 
         pollfd fds[2] = {{loopback.fd, POLLIN, 0}, {tailscale.fd, POLLIN, 0}};
@@ -289,6 +311,7 @@ int main() {
 
         // Client I/O; waits up to 10 ms when idle (the capture flag is checked after each round).
         rfbProcessEvents(gScreen, gClients > 0 ? 10000 : 200000);
+        runKick();
         if (gClients > 0) {
             gCapture.update(gFramebuffer.data(), [](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) {
                 rfbMarkRectAsModified(gScreen, static_cast<int>(x1), static_cast<int>(y1), static_cast<int>(x2),
