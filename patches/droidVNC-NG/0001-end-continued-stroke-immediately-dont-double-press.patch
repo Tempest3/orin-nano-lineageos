@@ -1,0 +1,15 @@
+diff --git a/app/src/main/java/net/christianbeier/droidvnc_ng/InputService.java b/app/src/main/java/net/christianbeier/droidvnc_ng/InputService.java
+index 40b5760..67597c6 100644
+--- a/app/src/main/java/net/christianbeier/droidvnc_ng/InputService.java
++++ b/app/src/main/java/net/christianbeier/droidvnc_ng/InputService.java
+@@ -1376,7 +1376,9 @@ public class InputService extends AccessibilityService {
+ 			if (inputContext.stroke == null) {
+ 				inputContext.stroke = new GestureDescription.StrokeDescription(inputContext.path, 0, duration, false);
+ 			} else {
+-				inputContext.stroke = inputContext.stroke.continueStroke(inputContext.path, 0, duration, false);
++				// The touch has been held down in real time since the last dispatched segment.
++				// Replaying that time again would double the press, so end the stroke right away.
++				inputContext.stroke = inputContext.stroke.continueStroke(inputContext.path, 0, 1, false);
+ 			}
+ 		} else {
+ 			// On older API levels, the stroke is constructed and submitted at the very end from the whole path
