@@ -5,7 +5,7 @@
 //  - network: listens on 127.0.0.1 and the Tailscale interface's IPv4 address only (never the LAN), VNC password
 //    from a root-only file. Re-binds when the Tailscale address appears or changes.
 // Properties (read at start unless noted):
-//  persist.orinvnc.port         TCP port (default 5901 while testing side by side with droidVNC-NG)
+//  persist.orinvnc.port         TCP port (default 5900, the standard VNC port)
 //  persist.orinvnc.interface    restrict to this interface (default: any, 100.64.0.0/10 only; checked every 2 s)
 //  persist.orinvnc.scale        framebuffer scale, 0.25-1.0 (default 1.0)
 //  persist.orinvnc.max_fps      capture rate cap (default 60)
@@ -256,7 +256,7 @@ int main() {
         sleep(30);
     }
 
-    const int port = GetIntProperty("persist.orinvnc.port", 5901, 1, 65535);
+    const int port = GetIntProperty("persist.orinvnc.port", 5900, 1, 65535);
     const std::string tsInterface = GetProperty("persist.orinvnc.interface", "");
     if (!android::base::ParseFloat(GetProperty("persist.orinvnc.scale", "1.0"), &gScale, 0.25f, 1.0f)) gScale = 1.0f;
     gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 60, 1, 120));
