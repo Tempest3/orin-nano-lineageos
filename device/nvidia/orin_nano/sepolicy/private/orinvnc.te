@@ -20,6 +20,8 @@ allow orinvnc uhid_device:chr_file rw_file_perms;
 # TCP listeners on localhost and the Tailscale address; getifaddrs (netlink) to find the latter.
 allow orinvnc self:netlink_route_socket { create bind read write getattr nlmsg_read };
 net_domain(orinvnc)
+# getifaddrs() sends RTM_GETLINK: privileged since kernel 6.13 (netdomain only gets the unprivileged set).
+allowxperm orinvnc self:netlink_route_socket nlmsg RTM_GETLINK;
 allow orinvnc self:tcp_socket { create_stream_socket_perms };
 allow orinvnc port:tcp_socket name_bind;
 allow orinvnc node:tcp_socket node_bind;
