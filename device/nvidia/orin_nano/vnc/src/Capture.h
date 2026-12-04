@@ -71,23 +71,13 @@ class Capture {
     uint32_t mLogicalWidth = 0;
     uint32_t mLogicalHeight = 0;
     bool mFirstFrame = true;
-
-  public:
-    // Debug stats (logged by main every 2 s while a client is connected).
-    uint32_t mStatFrames = 0, mStatAvail = 0, mStatLockFail = 0, mStatCenter = 0;
-    int32_t mStatFormat = 0;
-    uint32_t mStatStride = 0, mStatW = 0, mStatH = 0;
 };
 
 template <typename DirtyFn>
 bool Capture::update(uint8_t* fb, DirtyFn dirty) {
     if (!mConsumer || !mListener->available.exchange(false)) return false;
-    ++mStatAvail;
     android::CpuConsumer::LockedBuffer buf;
-    if (!lockNewest(&buf)) {
-        ++mStatLockFail;
-        return false;
-    }
+    if (!lockNewest(&buf)) return false;
 
     constexpr uint32_t kTile = 32;
     const uint32_t w = std::min(mWidth, buf.width);
@@ -111,14 +101,6 @@ bool Capture::update(uint8_t* fb, DirtyFn dirty) {
         }
     }
     mFirstFrame = false;
-    ++mStatFrames;
-    mStatFormat = buf.format;
-    mStatStride = buf.stride;
-    mStatW = buf.width;
-    mStatH = buf.height;
-    if (buf.data && h > 0 && w > 0) {
-        memcpy(&mStatCenter, buf.data + (h / 2) * srcStride + (w / 2) * 4, 4);
-    }
     mConsumer->unlockBuffer(buf);
     return true;
 }

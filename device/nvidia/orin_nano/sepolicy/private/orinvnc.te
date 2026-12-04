@@ -23,8 +23,6 @@ net_domain(orinvnc)
 allow orinvnc self:tcp_socket { create_stream_socket_perms };
 allow orinvnc port:tcp_socket name_bind;
 allow orinvnc node:tcp_socket node_bind;
-allow orinvnc self:udp_socket { create ioctl };
-allowxperm orinvnc self:udp_socket ioctl SIOCGIFADDR;
 
 # Password file.
 allow orinvnc orinvnc_data_file:dir search;

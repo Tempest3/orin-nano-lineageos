@@ -68,9 +68,7 @@ std::mutex gInputLock;
 float gScale = 1.0f;
 float gMaxFps = 30.0f;
 char* gPasswords[2] = {nullptr, nullptr};
-int gKickPhase = 0;
-uint32_t gStatUpdN = 0, gStatUpdUs = 0, gStatUpdMax = 0, gStatRfbMax = 0;  // DEBUG timing
-std::chrono::steady_clock::time_point gKickAt;
+int gKickPhase = 0;std::chrono::steady_clock::time_point gKickAt;
 
 void onSignal(int) {
     gStop = 1;
@@ -309,14 +307,6 @@ int main() {
             if (loopback.fd < 0) updateListener(&loopback, htonl(INADDR_LOOPBACK), port);
             DisplayGeometry g;
             if (Capture::queryGeometry(&g) && g != gGeometry) applyGeometry(g);
-            if (gClients > 0) {  // DEBUG stats
-                ALOGI("stats: avail %u lockfail %u frames %u fmt %d %ux%u stride %u center %08x", gCapture.mStatAvail,
-                      gCapture.mStatLockFail, gCapture.mStatFrames, gCapture.mStatFormat, gCapture.mStatW,
-                      gCapture.mStatH, gCapture.mStatStride, gCapture.mStatCenter);
-                ALOGI("timing: copy n=%u avg %u us max %u us; rfb round max %u us", gStatUpdN,
-                      gStatUpdN ? gStatUpdUs / gStatUpdN : 0, gStatUpdMax, gStatRfbMax);
-                gStatUpdN = gStatUpdUs = gStatUpdMax = gStatRfbMax = 0;
-            }
         }
 
         // New connections; client I/O runs on the clients' own threads. 4 ms ticks while serving (new frames are
@@ -329,7 +319,6 @@ int main() {
         if (gClients == 0 && gCapture.running()) gCapture.stop();
         runKick();
         if (gClients > 0) {
-            const auto t0 = std::chrono::steady_clock::now();
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
             // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
             uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
@@ -342,13 +331,6 @@ int main() {
             if (got && bx2 > bx1) {
                 rfbMarkRectAsModified(gScreen, static_cast<int>(bx1), static_cast<int>(by1), static_cast<int>(bx2),
                                       static_cast<int>(by2));
-            }
-            if (got) {  // DEBUG timing
-                const uint32_t us = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - t0).count());
-                gStatUpdN++;
-                gStatUpdUs += us;
-                gStatUpdMax = std::max(gStatUpdMax, us);
             }
         }
     }

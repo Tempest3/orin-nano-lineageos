@@ -145,12 +145,11 @@ on init
 #   0001 keeps the normal back/home/recents buttons in kids mode).
 #   Density by orientation: portrait (headless phone display) 420 = sw411dp, a typical 1080p phone, 1:1 on a phone
 #   VNC viewer; landscape (a monitor, keyboard+mouse) 240 = 720dp tablet/desktop layout. Live override: wm density.
-#   droidVNC-NG (the remote-access app): pre-approve screen capture (PROJECT_MEDIA app-op: SystemUI skips the
-#   "Start now" consent dialog) and exempt it from battery optimization. No-op if it isn't installed.
+#   Remote access is orinvnc (system_ext, its own rc); the droidVNC-NG app-op/idle grants were dropped 2026-12-03.
 on property:sys.boot_completed=1
     start orin_ui
 
-service orin_ui /system/bin/sh -c "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; settings put secure nav_bar_force_visible 1; settings put secure nav_bar_kids_mode 1; set -- $$(wm size | head -n 1 | tr x ' '); if [ $$3 -lt $$4 ]; then wm density 420; else wm density 240; fi; appops set net.christianbeier.droidvnc_ng PROJECT_MEDIA allow; dumpsys deviceidle whitelist +net.christianbeier.droidvnc_ng; echo orin_ui: 3-button nav bar, $$3x$$4 density $$(wm density | tail -n 1) > /dev/kmsg"
+service orin_ui /system/bin/sh -c "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; settings put secure nav_bar_force_visible 1; settings put secure nav_bar_kids_mode 1; set -- $$(wm size | head -n 1 | tr x ' '); if [ $$3 -lt $$4 ]; then wm density 420; else wm density 240; fi; echo orin_ui: 3-button nav bar, $$3x$$4 density $$(wm density | tail -n 1) > /dev/kmsg"
     user root
     group root
     seclabel u:r:su:s0
