@@ -25,6 +25,7 @@ cc_binary {
         "libbinder",
         "libcutils",
         "libgui",
+        "libjpeg", // Tight encoding in libvncserver_orin (a static lib's shared deps are not linked for us)
         "liblog",
         "libui",
         "libutils",

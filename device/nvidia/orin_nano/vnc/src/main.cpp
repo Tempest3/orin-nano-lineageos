@@ -8,7 +8,7 @@
 //  persist.orinvnc.port         TCP port (default 5901 while testing side by side with droidVNC-NG)
 //  persist.orinvnc.interface    restrict to this interface (default: any, 100.64.0.0/10 only; checked every 2 s)
 //  persist.orinvnc.scale        framebuffer scale, 0.25-1.0 (default 1.0)
-//  persist.orinvnc.max_fps      capture rate cap (default 30)
+//  persist.orinvnc.max_fps      capture rate cap (default 60)
 //  persist.orinvnc.right_button "back" = right click sends BACK (read per click; default: ignored)
 #define LOG_TAG "orinvnc"
 
@@ -30,6 +30,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <mutex>
 #include <vector>
 
 #include <android-base/file.h>
@@ -62,11 +63,13 @@ Capture gCapture;
 Input gInput;
 DisplayGeometry gGeometry;
 std::vector<uint8_t> gFramebuffer;
-int gClients = 0;
+std::atomic<int> gClients{0};
+std::mutex gInputLock;
 float gScale = 1.0f;
 float gMaxFps = 30.0f;
 char* gPasswords[2] = {nullptr, nullptr};
 int gKickPhase = 0;
+uint32_t gStatUpdN = 0, gStatUpdUs = 0, gStatUpdMax = 0, gStatRfbMax = 0;  // DEBUG timing
 std::chrono::steady_clock::time_point gKickAt;
 
 void onSignal(int) {
@@ -140,29 +143,36 @@ void applyGeometry(const DisplayGeometry& g) {
           static_cast<int>(g.orientation));
 }
 
+// Threaded mode (as droidVNC-NG): each client has an input and an output thread, so touches are injected the
+// moment they arrive instead of waiting behind an encode in a single loop (input lag, boot 63). Hooks below run
+// on client threads, except newClient (main thread, from rfbNewClient). The main thread owns capture.
 void clientGone(rfbClientPtr cl) {
-    gInput.releaseAll();
-    if (--gClients <= 0) {
-        gClients = 0;
-        gCapture.stop();
+    {
+        std::lock_guard<std::mutex> lock(gInputLock);
+        gInput.releaseAll();
     }
-    ALOGI("client %s disconnected (%d left)", cl->host ? cl->host : "?", gClients);
+    const int left = std::max(0, --gClients);
+    ALOGI("client %s disconnected (%d left)", cl->host ? cl->host : "?", left);
 }
 
 enum rfbNewClientAction newClient(rfbClientPtr cl) {
     cl->clientGoneHook = clientGone;
-    ++gClients;
-    ALOGI("client %s connected (%d)", cl->host ? cl->host : "?", gClients);
+    const int n = ++gClients;
+    ALOGI("client %s connected (%d)", cl->host ? cl->host : "?", n);
     if (!gCapture.running()) startCapture();
     return RFB_CLIENT_ACCEPT;
 }
 
 void pointerEvent(int buttonMask, int x, int y, rfbClientPtr cl) {
-    gInput.pointer(buttonMask, x, y);
+    {
+        std::lock_guard<std::mutex> lock(gInputLock);
+        gInput.pointer(buttonMask, x, y);
+    }
     rfbDefaultPtrAddEvent(buttonMask, x, y, cl);
 }
 
 void keyEvent(rfbBool down, rfbKeySym keysym, rfbClientPtr) {
+    std::lock_guard<std::mutex> lock(gInputLock);
     gInput.key(down, keysym);
 }
 
@@ -227,7 +237,9 @@ void acceptFrom(Listener* l) {
         if (fd < 0) return;
         int one = 1;
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        rfbNewClient(gScreen, fd);  // libvncserver owns the socket from here (closes it on disconnect)
+        // libvncserver owns the socket from here (closes it on disconnect); starts the client's threads.
+        rfbClientPtr cl = rfbNewClient(gScreen, fd);
+        if (cl != nullptr && !cl->onHold) rfbStartOnHoldClient(cl);
     }
 }
 
@@ -249,7 +261,7 @@ int main() {
     const int port = GetIntProperty("persist.orinvnc.port", 5901, 1, 65535);
     const std::string tsInterface = GetProperty("persist.orinvnc.interface", "");
     if (!android::base::ParseFloat(GetProperty("persist.orinvnc.scale", "1.0"), &gScale, 0.25f, 1.0f)) gScale = 1.0f;
-    gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 30, 1, 120));
+    gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 60, 1, 120));
 
     android::ProcessState::self()->startThreadPool();  // BufferQueue callbacks arrive over binder
 
@@ -276,11 +288,12 @@ int main() {
     gScreen->newClientHook = newClient;
     gScreen->ptrAddEvent = pointerEvent;
     gScreen->kbdAddEvent = keyEvent;
-    gScreen->deferUpdateTime = 5;
+    gScreen->deferUpdateTime = 0;  // send as soon as the client asks; frames are already paced by the capture
     gScreen->handleEventsEagerly = TRUE;
     gFramebuffer.assign(static_cast<size_t>(w) * h * 4, 0);
     gScreen->frameBuffer = reinterpret_cast<char*>(gFramebuffer.data());
     rfbInitServer(gScreen);
+    gScreen->backgroundLoop = TRUE;  // per-client threads (rfbStartOnHoldClient); our own listeners stay here
     applyGeometry(geometry);
 
     Listener loopback{"localhost"};
@@ -300,23 +313,43 @@ int main() {
                 ALOGI("stats: avail %u lockfail %u frames %u fmt %d %ux%u stride %u center %08x", gCapture.mStatAvail,
                       gCapture.mStatLockFail, gCapture.mStatFrames, gCapture.mStatFormat, gCapture.mStatW,
                       gCapture.mStatH, gCapture.mStatStride, gCapture.mStatCenter);
+                ALOGI("timing: copy n=%u avg %u us max %u us; rfb round max %u us", gStatUpdN,
+                      gStatUpdN ? gStatUpdUs / gStatUpdN : 0, gStatUpdMax, gStatRfbMax);
+                gStatUpdN = gStatUpdUs = gStatUpdMax = gStatRfbMax = 0;
             }
         }
 
+        // New connections; client I/O runs on the clients' own threads. 4 ms ticks while serving (new frames are
+        // picked up within one tick), 200 ms when idle.
         pollfd fds[2] = {{loopback.fd, POLLIN, 0}, {tailscale.fd, POLLIN, 0}};
-        if (poll(fds, 2, 0) > 0) {
+        if (poll(fds, 2, gClients > 0 ? 4 : 200) > 0) {
             if (fds[0].revents & POLLIN) acceptFrom(&loopback);
             if (fds[1].revents & POLLIN) acceptFrom(&tailscale);
         }
-
-        // Client I/O; waits up to 10 ms when idle (the capture flag is checked after each round).
-        rfbProcessEvents(gScreen, gClients > 0 ? 10000 : 200000);
+        if (gClients == 0 && gCapture.running()) gCapture.stop();
         runKick();
         if (gClients > 0) {
-            gCapture.update(gFramebuffer.data(), [](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) {
-                rfbMarkRectAsModified(gScreen, static_cast<int>(x1), static_cast<int>(y1), static_cast<int>(x2),
-                                      static_cast<int>(y2));
+            const auto t0 = std::chrono::steady_clock::now();
+            // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
+            // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
+            uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
+            const bool got = gCapture.update(gFramebuffer.data(), [&](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) {
+                bx1 = std::min(bx1, x1);
+                by1 = std::min(by1, y1);
+                bx2 = std::max(bx2, x2);
+                by2 = std::max(by2, y2);
             });
+            if (got && bx2 > bx1) {
+                rfbMarkRectAsModified(gScreen, static_cast<int>(bx1), static_cast<int>(by1), static_cast<int>(bx2),
+                                      static_cast<int>(by2));
+            }
+            if (got) {  // DEBUG timing
+                const uint32_t us = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now() - t0).count());
+                gStatUpdN++;
+                gStatUpdUs += us;
+                gStatUpdMax = std::max(gStatUpdMax, us);
+            }
         }
     }
 

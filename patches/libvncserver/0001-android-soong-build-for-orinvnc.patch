@@ -1,11 +1,12 @@
 diff --git a/Android.bp b/Android.bp
 new file mode 100644
-index 0000000..2fc2263
+index 0000000..0ee3f2a
 --- /dev/null
 +++ b/Android.bp
-@@ -0,0 +1,75 @@
-+// LibVNCServer for orinvnc (orin-lineage patches/libvncserver). Server side only: ZRLE/zlib, built-in
-+// crypto (VNC auth), no TLS (reached over Tailscale or localhost only), no JPEG/Tight, no websockets.
+@@ -0,0 +1,82 @@
++// LibVNCServer for orinvnc (orin-lineage patches/libvncserver). Server side only: ZRLE/zlib and Tight with JPEG
++// (libjpeg-turbo; AVNC asks for Tight, ZRLE-only was sluggish, boot 63), built-in crypto (VNC auth), no
++// TLS (reached over Tailscale or localhost only), no PNG, no websockets.
 +
 +package {
 +    default_applicable_licenses: ["external_libvncserver_license"],
@@ -54,6 +55,8 @@ index 0000000..2fc2263
 +        "src/libvncserver/zrle.c",
 +        "src/libvncserver/zrleoutstream.c",
 +        "src/libvncserver/zrlepalettehelper.c",
++        "src/libvncserver/tight.c",
++        "src/common/turbojpeg.c",
 +        "src/common/vncauth.c",
 +        "src/common/sockets.c",
 +        "src/common/minilzo.c",
@@ -61,10 +64,14 @@ index 0000000..2fc2263
 +        "src/common/sha1.c",
 +        "src/common/d3des.c",
 +    ],
-+    shared_libs: ["libz"],
++    shared_libs: [
++        "libjpeg",
++        "libz",
++    ],
 +    export_shared_lib_headers: ["libz"],
 +    cflags: [
 +        "-DLIBVNCSERVER_HAVE_LIBZ",
++        "-DLIBVNCSERVER_HAVE_LIBJPEG",
 +        "-Wno-unused-parameter",
 +        "-Wno-unused-variable",
 +        "-Wno-unused-function",
@@ -81,16 +88,16 @@ index 0000000..2fc2263
 +}
 diff --git a/android/rfb/rfbconfig.h b/android/rfb/rfbconfig.h
 new file mode 100644
-index 0000000..d785b26
+index 0000000..d52f6fe
 --- /dev/null
 +++ b/android/rfb/rfbconfig.h
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,55 @@
 +#ifndef _RFB_RFBCONFIG_H
 +#define _RFB_RFBCONFIG_H 1
 +
 +/* Hand-written for Android (bionic, arm64/x86_64) in place of the CMake-generated rfbconfig.h:
-+ * soong cannot run CMake's configure checks. Matches what CMake detects on Android with zlib, no JPEG,
-+ * no TLS, built-in crypto (orin-lineage patches/libvncserver). */
++ * soong cannot run CMake's configure checks. Matches what CMake detects on Android with zlib and libjpeg,
++ * no PNG, no TLS, built-in crypto (orin-lineage patches/libvncserver). */
 +
 +#define LIBVNCSERVER_ALLOW24BPP 1
 +#define LIBVNCSERVER_HAVE_DIRENT_H 1
@@ -112,6 +119,7 @@ index 0000000..d785b26
 +#define LIBVNCSERVER_HAVE_STRSTR 1
 +#define LIBVNCSERVER_HAVE_LIBPTHREAD 1
 +#define LIBVNCSERVER_HAVE_LIBZ 1
++#define LIBVNCSERVER_HAVE_LIBJPEG 1
 +#define LIBVNCSERVER_HAVE_NETINET_IN_H 1
 +#define LIBVNCSERVER_HAVE_SYS_SOCKET_H 1
 +#define LIBVNCSERVER_HAVE_SYS_STAT_H 1

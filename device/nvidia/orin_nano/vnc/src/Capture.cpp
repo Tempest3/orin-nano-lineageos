@@ -64,7 +64,8 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
 
     // Secure: FLAG_SECURE content (lock screen, permission dialogs) is rendered instead of blacked out.
     sp<IBinder> dpy = SurfaceComposerClient::createVirtualDisplay("orinvnc", /*isSecure=*/true,
-                                                                  /*optimizeForPower=*/true,
+                                                                  // true gave ~15 fps at a 30 cap (boot 63)
+                                                                  /*optimizeForPower=*/false,
                                                                   /*uniqueId=*/"", android::gui::Uid::INVALID.val(),
                                                                   maxFps);
     if (dpy == nullptr) {
