@@ -1,11 +1,15 @@
 From d90bed0538c0e5f133ae1627069ef493217cd8b7 Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Sun, 29 Nov 2026 16:23:37 -0500
-Subject: [PATCH 16/16] zink: don't import a sync file into a NULL semaphore
+Subject: [PATCH 16/16] zink: skip sync file import into a NULL semaphore
 
-zink_create_exportable_semaphore() returns VK_NULL_HANDLE when the driver cannot create SYNC_FD semaphores;
-zink_screen_export_dmabuf_semaphore then passed it to vkImportSemaphoreFdKHR (NVK: NULL deref). Skip instead.
-orin-lineage boot 29 (SurfaceFlinger crash loop).
+zink_create_exportable_semaphore() returns VK_NULL_HANDLE when the
+driver cannot create SYNC_FD semaphores.
+zink_screen_export_dmabuf_semaphore() then passed that handle to
+vkImportSemaphoreFdKHR(), which dereferences NULL in NVK. Skip the
+import instead.
+
+On LineageOS with Zink on NVK (nvgpu) this crash-looped SurfaceFlinger.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8

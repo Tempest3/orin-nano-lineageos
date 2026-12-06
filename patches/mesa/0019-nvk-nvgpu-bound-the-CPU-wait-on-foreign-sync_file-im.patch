@@ -1,17 +1,18 @@
 From 8adb0613312e782e41358221cc20a1850fbb5d5f Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Mon, 30 Nov 2026 11:39:05 -0500
-Subject: [PATCH] nvk/nvgpu: bound the CPU wait on foreign sync_file imports
- and describe the fence
+Subject: [PATCH] nvk/nvgpu: bound the wait on foreign sync_files
 
-nvkmd_nvgpu_sync_import_sync_file() waits on the CPU for sync_files that
-are not a single host1x syncpoint, with no timeout. SurfaceFlinger's
-RenderEngine (Skia GL on zink) imports layer fences through
-zink_create_fence_fd -> vkImportSemaphoreFdKHR; a fence that only signals
-after SurfaceFlinger's next commit deadlocked it forever (frozen screen,
-Android otherwise alive). Wait at most 100 ms, then treat the import as
-signalled, and log the fence's driver/timeline names (first 20 waits and
-every timeout) so the producer can be identified.
+nvkmd_nvgpu_sync_import_sync_file() waits on the CPU, with no timeout,
+for every sync_file that is not a single host1x syncpoint.
+SurfaceFlinger's RenderEngine (Skia GL on Zink) imports layer fences
+through zink_create_fence_fd() -> vkImportSemaphoreFdKHR(). A fence
+that only signals after SurfaceFlinger's next commit deadlocked it
+forever: the screen froze while the rest of Android kept running.
+
+Wait at most 100 ms, then treat the import as signaled. Log the
+fence's driver and timeline names (the first 20 waits and every
+timeout) so the producer can be identified.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8

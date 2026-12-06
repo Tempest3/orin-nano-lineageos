@@ -1,12 +1,15 @@
 From 042111ba966b5ebce90a2bd1e865c0547e9e507d Mon Sep 17 00:00:00 2001
 From: tempest3 <konrad_f22@hotmail.com>
 Date: Mon, 30 Nov 2026 21:22:02 -0500
-Subject: [PATCH] util: never set or query thread affinity on Android
+Subject: [PATCH] util: don't touch thread affinity on Android
 
-Android loads Mesa into seccomp-sandboxed media processes through the gralloc
-mapper (minigbm gbm_mesa). mediaswcodec's policy has no sched_setaffinity or
-sched_getaffinity, so zink's queue threads resetting their affinity abort the
-codec process: every software video decode died at its first buffer.
+Android loads Mesa into seccomp-sandboxed media processes through the
+gralloc mapper (minigbm gbm_mesa). The mediaswcodec seccomp policy
+allows neither sched_setaffinity nor sched_getaffinity, so Zink's
+queue threads resetting their affinity killed the codec process:
+every software video decode died at its first buffer.
+
+Never set or query thread affinity on Android.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Ptkz94s5W5FHaKitwHywT8
