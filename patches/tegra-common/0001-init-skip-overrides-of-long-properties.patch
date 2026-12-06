@@ -1,0 +1,18 @@
+diff --git a/init/init_tegra.cpp b/init/init_tegra.cpp
+index ae2f073..c2ed200 100644
+--- a/init/init_tegra.cpp
++++ b/init/init_tegra.cpp
+@@ -16,6 +16,13 @@ void property_override(char const prop[], char const value[])
+     prop_info *pi;
+ 
+     pi = (prop_info*) __system_property_find(prop);
++    if (pi && android::base::GetProperty(prop, "").size() >= PROP_VALUE_MAX) {
++        // A long (ro.*) property keeps its value elsewhere in the area;
++        // __system_property_update would overwrite the offset to it while
++        // the property stays flagged long, and every later reader faults.
++        LOG(WARNING) << "tegra_init: not overriding long property " << prop;
++        return;
++    }
+     if (pi)
+         __system_property_update(pi, value, strlen(value));
+     else

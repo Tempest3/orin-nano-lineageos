@@ -9,7 +9,7 @@ for tree in minigbm-upstream:external/minigbm-upstream t234-common:device/nvidia
             drm_hwcomposer-upstream:external/drm_hwcomposer-upstream Launcher3:packages/apps/Launcher3 \
             frameworks-native:frameworks/native \
             libvncserver:external/libvncserver mainline-common:device/mainline/common \
-            system-core:system/core; do
+            system-core:system/core tegra-common:device/nvidia/tegra-common; do
   # Ordered series: a later patch may rewrite lines of an earlier one (minigbm 0004 over 0003), so the
   # earlier one no longer reverse-applies alone. The last patch that reverse-applies marks the series
   # applied up to there; the rest are applied in order (same logic as kernel-setup.sh).
