@@ -7,7 +7,7 @@
 #   partition), plus the last 5000 logcat lines to /metadata/orin_logcat_live.txt (survives an early panic).
 #   Every read is under `timeout`, so a hung sysfs/debugfs file can't stop the loop.
 # orin_debug_reboot: separate timer. After ro.boot.orin_dbg_reboot s (boot cmdline androidboot.orin_dbg_reboot=,
-#   default 600): properties, full logcat to /metadata/orin_logcat.txt (+ tail to
+#   default 600; does nothing if sys.boot_completed=1 by then): properties, full logcat to /metadata/orin_logcat.txt (+ tail to
 #   kmsg), then sysrq reboot;
 #   the kernel log survives the warm reboot in ramoops (/sys/fs/pstore on Ubuntu).
 service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot > $$f; logcat -G 16M; sleep 10; timeout 20 dmesg > /metadata/orin_dmesg_early.txt 2>&1; timeout 20 cat /sys/kernel/tracing/trace > /metadata/orin_trace_early.txt 2>&1; timeout 10 cat /sys/kernel/debug/clk/clk_summary > /metadata/orin_clk_summary.txt 2>&1; for d in /sys/bus/platform/devices/*; do echo $$d $$(readlink $$d/driver); done > /metadata/orin_bind.txt 2>&1; for g in /sys/kernel/iommu_groups/*; do echo $$g $$(cat $$g/type) $$(ls $$g/devices) / $$(cat $$g/reserved_regions); done > /metadata/orin_iommu.txt 2>&1; cat /proc/modules > /metadata/orin_modules.txt 2>&1; sync; for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do { echo orin_dbg t=$$i emc=$$(timeout 5 cat /sys/kernel/debug/bpmp/debug/clk/emc/rate 2>&1) cpu0=$$(timeout 5 cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>&1) cpu4=$$(timeout 5 cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq 2>&1) load=$$(cat /proc/loadavg); timeout 5 cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>&1 | sed 's/^/orin_dbg psi: /'; timeout 15 top -b -n 1 -m 8 2>&1 | tail -n 9 | sed 's/^/orin_dbg top: /'; timeout 10 ps -A -o PID,STAT,WCHAN:24,CMD 2>&1 | grep ' D ' | sed 's/^/orin_dbg D: /'; timeout 5 grep -iE 'dce|display' /proc/interrupts | sed 's/^/orin_dbg irq: /'; timeout 5 grep -A3 '^disp ' /sys/kernel/debug/pm_genpd/pm_genpd_summary | sed 's/^/orin_dbg genpd: /'; echo orin_dbg clk: $$(for c in disp hub nvdisplay_p0 nvdisplay_p1 nvdisplay_p0_ref fuse dsi_core sppll0_vco sppll0_clkouta vpll0 vpll1 rg0 rg1 rg0_m rg1_m disppll disphubpll pre_sor0 pre_sor1 sor0 sor1 sor0_m sor_pad_input sf0 dp_link_ref osc maud aza_2xbit aza_bit dce_cpu nafll_dce; do printf '%s=%s ' $$c $$(timeout 2 cat /sys/kernel/debug/bpmp/debug/clk/$$c/state 2>&1); done); } > /metadata/orin_dbg.tmp 2>&1; cat /metadata/orin_dbg.tmp > /dev/kmsg; cat /metadata/orin_dbg.tmp >> $$f; timeout 20 logcat -d -b all -v threadtime -t 5000 > /metadata/orin_logcat_live.txt 2>&1; sync; for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do sleep 2; { echo orin_dbg susp ok=$$(cat /sys/power/suspend_stats/success 2>&1) fail=$$(cat /sys/power/suspend_stats/fail 2>&1) wl=$$(cat /sys/power/wake_lock 2>&1) tj=$$(echo $$(cat /sys/class/thermal/thermal_zone*/temp 2>&1)); timeout 5 dmesg | tail -n 400; } > /metadata/orin_dmesg_live.txt 2>&1; sync; done; done"
@@ -17,7 +17,7 @@ service orin_debug_dump /system/bin/sh -c "f=/metadata/orin_dbg.log; echo boot >
     oneshot
     disabled
 
-service orin_debug_reboot /system/bin/sh -c "sleep ${ro.boot.orin_dbg_reboot:-600}; echo orin_debug_reboot: dumping state > /dev/kmsg; timeout 20 getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; timeout 30 logcat -d -b all -v threadtime > /metadata/orin_logcat.txt 2>&1; timeout 20 dmesg > /metadata/orin_dmesg.txt 2>&1; sync; tail -n 300 /metadata/orin_logcat.txt | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
+service orin_debug_reboot /system/bin/sh -c "sleep ${ro.boot.orin_dbg_reboot:-600}; [ x$$(getprop sys.boot_completed) = x1 ] && { echo orin_debug_reboot: booted, timer off > /dev/kmsg; exit 0; }; echo orin_debug_reboot: dumping state > /dev/kmsg; timeout 20 getprop | grep -E 'boot|init.svc|sys.|vold|ro.hardware' | sed 's/^/getprop: /' > /dev/kmsg; timeout 30 logcat -d -b all -v threadtime > /metadata/orin_logcat.txt 2>&1; timeout 20 dmesg > /metadata/orin_dmesg.txt 2>&1; sync; tail -n 300 /metadata/orin_logcat.txt | sed 's/^/logcat: /' > /dev/kmsg; echo s > /proc/sysrq-trigger; sleep 2; echo b > /proc/sysrq-trigger"
     user root
     group root log
     seclabel u:r:su:s0
@@ -33,9 +33,22 @@ service orin_debug_clk /system/bin/sh -c "l=$$(for c in disp hub nvdisplay_p0 nv
     oneshot
     disabled
 
+# orin_debug_zygote (boot 70: zygote64 SIGSEGV ~0.4 s after each start, crash_dump can't parse maps): for the
+#   first 6 zygote pids, /proc/<pid>/maps at ~0.1 s and ~0.3 s after start → /metadata/orin_zyg_<n>{a,b}.txt
+#   (the fault address in logcat + print-fatal-signals pc map onto these). Stops after 6 pids or ~10 min.
+service orin_debug_zygote /system/bin/sh -c "n=0; last=x; t=0; while [ $$n -lt 6 ] && [ $$t -lt 12000 ]; do p=$$(getprop init.svc_debug_pid.zygote); if [ x$$p != x ] && [ x$$p != x$$last ]; then last=$$p; sleep 0.1; cat /proc/$$p/maps > /metadata/orin_zyg_$${n}a.txt 2>&1; sleep 0.2; cat /proc/$$p/maps > /metadata/orin_zyg_$${n}b.txt 2>&1; echo pid=$$p >> /metadata/orin_zyg_pids.txt; sync; n=$$((n+1)); fi; sleep 0.05; t=$$((t+1)); done"
+    user root
+    group root log
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
 on init
     mount debugfs debugfs /sys/kernel/debug
     start orin_debug_clk
+
+on post-fs-data
+    start orin_debug_zygote
 
 on late-init
     mount debugfs debugfs /sys/kernel/debug

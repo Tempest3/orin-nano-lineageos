@@ -50,7 +50,8 @@ DEBUG_CMDLINE = ("panic=10 printk.devkmsg=on softlockup_panic=1 hung_task_panic=
                  " kprobe_event=p:rst_module,tegra_bpmp_reset_module,id=%x1:u32;"
                  "p:rst_assert,tegra_bpmp_reset_assert,id=%x1:u32;"
                  "p:rst_deassert,tegra_bpmp_reset_deassert,id=%x1:u32"
-                 " trace_options=stacktrace trace_buf_size=16M")
+                 " trace_options=stacktrace trace_buf_size=16M"
+                 " print-fatal-signals=1")  # boot 70: pc/regs of the zygote64 SIGSEGV into dmesg
 # drm.debug=0x16 dropped after boot 31: once frames commit it floods printk (~400 lines per 0.25 s, ramoops console)
 # and boots 30/31 froze hard ~1-2 min after boot_completed (softlockup/hung_task panics never fired).
 
@@ -70,7 +71,10 @@ BOOTCONFIG = {
     # the boot 54 game session); hard hangs are covered by the Tegra watchdog (orin_watchdogd).
 }
 # --drive sd: boot device = the microSD controller (SDMMC1, /sys/block/mmcblk0 → bus@0/3400000.mmc)
-SD_BOOTCONFIG = {"androidboot.boot_devices": "bus@0/3400000.mmc", "androidboot.orin_drive": "sd"}
+SD_BOOTCONFIG = {"androidboot.boot_devices": "bus@0/3400000.mmc", "androidboot.orin_drive": "sd",
+                 # SD test boots: dump logs to /metadata and reboot after 15 min (the one-time BootNext=SD is
+                 # used up, so the reboot lands on the M.2). Boot 70 hung unreachable until a power cut.
+                 "androidboot.orin_dbg_reboot": "900"}
 
 
 def rd(path):
