@@ -12,8 +12,13 @@ The DTB is not in the image: L4TLauncher takes it from kernel-dtb_a (the stock n
 
 Outputs <out>/boot-stockuefi.img (normal boot) and <out>/recovery-stockuefi.img (same, without
 androidboot.force_normal_boot=1: first-stage init then starts the recovery in the vendor ramdisk).
+--drive sd: the same for an install on the microSD card, written as <out>/boot-stockuefi-sd.img and
+<out>/recovery-stockuefi-sd.img. Only the boot device differs (SD controller 3400000.mmc, whose driver
+sdhci-tegra is a first-stage module): first-stage init and ueventd create /dev/block/by-name only for the boot
+device, so the M.2 and the card can carry the same partition names. Both variants set androidboot.orin_drive
+(nvme|sd → ro.boot.orin_drive) so rc scripts can tell which drive booted.
 
-usage: repack-stockuefi.py <PRODUCT_OUT> <out dir> [--selinux enforcing|permissive]
+usage: repack-stockuefi.py <PRODUCT_OUT> <out dir> [--selinux enforcing|permissive] [--drive nvme|sd]
 """
 import argparse
 import os
@@ -59,10 +64,13 @@ BOOTCONFIG = {
     "androidboot.slot_suffix": "_a",
     "androidboot.verifiedbootstate": "orange",   # no verified boot with the stock firmware (unlocked device)
     "androidboot.vbmeta.device_state": "unlocked",
+    "androidboot.orin_drive": "nvme",
     # Opt-in debug auto-reboot: "androidboot.orin_dbg_reboot": "<s>" makes the debug service (concord rc patch
     # 0002) dump state and reboot after <s> seconds. Off since boot 55: the device runs 24/7 (a 900 s timer cut
     # the boot 54 game session); hard hangs are covered by the Tegra watchdog (orin_watchdogd).
 }
+# --drive sd: boot device = the microSD controller (SDMMC1, /sys/block/mmcblk0 → bus@0/3400000.mmc)
+SD_BOOTCONFIG = {"androidboot.boot_devices": "bus@0/3400000.mmc", "androidboot.orin_drive": "sd"}
 
 
 def rd(path):
@@ -138,7 +146,9 @@ def main():
     ap.add_argument("product_out")
     ap.add_argument("out")
     ap.add_argument("--selinux", choices=["enforcing", "permissive"], default="permissive")
+    ap.add_argument("--drive", choices=["nvme", "sd"], default="nvme")
     a = ap.parse_args()
+    sfx = "-sd" if a.drive == "sd" else ""
     po = a.product_out
     kernel, boot_rd, boot_cmd = parse_boot(rd(os.path.join(po, "boot.img")))
     if boot_rd:
@@ -150,14 +160,16 @@ def main():
         sys.exit("cmdline is %d bytes, v0 header holds 511: %s" % (len(cmdline), cmdline))
 
     os.makedirs(a.out, exist_ok=True)
-    kpath = os.path.join(a.out, "Image")
+    kpath = os.path.join(a.out, "Image" + sfx)
     with open(kpath, "wb") as f:
         f.write(kernel)
     mkbootimg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "lineage",
                              "system", "tools", "mkbootimg", "mkbootimg.py")
-    for name, normal in (("boot-stockuefi.img", True), ("recovery-stockuefi.img", False)):
+    for name, normal in (("boot-stockuefi%s.img" % sfx, True), ("recovery-stockuefi%s.img" % sfx, False)):
         params = parse_bootconfig(vendor_bc)
         params.update(BOOTCONFIG)
+        if a.drive == "sd":
+            params.update(SD_BOOTCONFIG)
         if a.selinux == "permissive":
             params["androidboot.selinux"] = "permissive"
         if normal:
