@@ -1,0 +1,44 @@
+diff --git a/init/block_dev_initializer.cpp b/init/block_dev_initializer.cpp
+index 70ca0e4..a815fc5 100644
+--- a/init/block_dev_initializer.cpp
++++ b/init/block_dev_initializer.cpp
+@@ -31,6 +31,7 @@ using namespace std::chrono_literals;
+ 
+ BlockDevInitializer::BlockDevInitializer() : uevent_listener_(16 * 1024 * 1024) {
+     auto boot_devices = android::fs_mgr::GetBootDevices();
++    explicit_boot_devices_ = !boot_devices.empty() && !boot_devices.contains("any");
+     device_handler_ = std::make_unique<DeviceHandler>(
+             std::vector<Permissions>{}, std::vector<SysfsPermissions>{}, std::vector<Subsystem>{},
+             std::vector<Subsystem>{}, std::move(boot_devices), android::fs_mgr::GetBootPartUuid(),
+@@ -165,8 +166,17 @@ ListenerAction BlockDevInitializer::HandleUevent(const Uevent& uevent,
+     // or possibly not all the partitions that we need to wait for are on the
+     // specified boot device. Thus, only require partitions to be on the boot
+     // device in "strict" mode, which should be used on newer systems.
+-    if (device_handler_->IsBootDevice(uevent) || !device_handler_->IsBootDeviceStrict()) {
++    //
++    // Also require it when androidboot.boot_devices names specific devices:
++    // only those get /dev/block/by-name links, so a same-named partition on
++    // another disk (e.g. an NVMe while booting from an SD card) must not end
++    // the wait before the boot device has probed.
++    if (device_handler_->IsBootDevice(uevent) ||
++        (!device_handler_->IsBootDeviceStrict() && !explicit_boot_devices_)) {
+         devices->erase(iter);
++    } else {
++        LOG(INFO) << "Partition " << name << " at " << uevent.path
++                  << " is not on the boot device, still waiting";
+     }
+ 
+     device_handler_->HandleUevent(uevent);
+diff --git a/init/block_dev_initializer.h b/init/block_dev_initializer.h
+index bbd70bc..bc79311 100644
+--- a/init/block_dev_initializer.h
++++ b/init/block_dev_initializer.h
+@@ -47,6 +47,8 @@ class BlockDevInitializer final {
+ 
+     std::unique_ptr<DeviceHandler> device_handler_;
+     UeventListener uevent_listener_;
++    // androidboot.boot_devices names specific devices (not empty, not "any").
++    bool explicit_boot_devices_ = false;
+ };
+ 
+ }  // namespace init
