@@ -8,7 +8,7 @@ LOS=$PROJ/src/lineage
 for tree in minigbm-upstream:external/minigbm-upstream t234-common:device/nvidia/t234-common \
             drm_hwcomposer-upstream:external/drm_hwcomposer-upstream Launcher3:packages/apps/Launcher3 \
             frameworks-native:frameworks/native \
-            libvncserver:external/libvncserver; do
+            libvncserver:external/libvncserver mainline-common:device/mainline/common; do
   # Ordered series: a later patch may rewrite lines of an earlier one (minigbm 0004 over 0003), so the
   # earlier one no longer reverse-applies alone. The last patch that reverse-applies marks the series
   # applied up to there; the rest are applied in order (same logic as kernel-setup.sh).
