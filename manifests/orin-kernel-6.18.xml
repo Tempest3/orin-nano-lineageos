@@ -1,21 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- orin-lineage: NVIDIA kernel sources for a self-assembled `tegra234` Kleaf platform target (concord's is not public).
      Copied to $LOS/.repo/local_manifests/. Layout = LineageOS tegra-build's expectations (vendor/nvidia/*) +
-     NVIDIA's Kleaf BUILD files (//ootm/nvidia-public = nvidia-oot, //hwpm, nvgpu, nvdisplay). -->
+     NVIDIA's Kleaf BUILD files (//ootm/nvidia-public = nvidia-oot, //hwpm, nvgpu, nvdisplay).
+     PINNED 2026-12-06 to the commits our tegra234 build uses: upstream moved to its own tegra_oot target with
+     mainline host1x, which our layout can't build (notes/docs/findings/kernel-upstream-2026-12-06.md).
+     Unpin as part of the tegra_oot migration. concord is pinned in zz-orin-pins.xml. -->
 <manifest>
   <!-- LineageOS GKI-based tegra kernel + its Kleaf package (galen uses it as vendor/nvidia/tegra) -->
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/kernel" remote="github" name="LineageOS/android_kernel_nvidia_kernel" revision="lineage-24.0_6.18" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/tegra" remote="github" name="LineageOS/android_kernel_nvidia_tegra-build" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/lineage-oot" remote="github" name="LineageOS/android_kernel_nvidia_lineage-oot" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t18x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t18x_lineage" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t19x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t19x_lineage" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t21x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_lineage" />
-  <project path="kernel/platform/kernel-6.18/vendor/nvidia/nx-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_nx" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/kernel" remote="github" name="LineageOS/android_kernel_nvidia_kernel" revision="cee6b2e46e59474ed127ea4a13f4f4c29c67e854" upstream="lineage-24.0_6.18" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/tegra" remote="github" name="LineageOS/android_kernel_nvidia_tegra-build" revision="cd084e87a59c9bb2ce4a9a344cd51311d16693ba" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/lineage-oot" remote="github" name="LineageOS/android_kernel_nvidia_lineage-oot" revision="8bb7c1889e1b5454769fefb40fa81db180df6ca9" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t18x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t18x_lineage" revision="10251a8b2d89b0c9f1b722112a8908ae5d0ad6b0" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t19x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t19x_lineage" revision="3faa333558f37a723bb9cc99019e41be03ff739b" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/t21x-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_lineage" revision="aef72ed67d498bfe68df74b62354f0cd6cec9c92" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/vendor/nvidia/nx-devicetrees" remote="github" name="LineageOS/android_hardware_nvidia_t21x_nx" revision="6d57a9b5439e3ae1f7133664cf67cdf2cc89d50f" upstream="lineage-24.0" />
   <!-- NVIDIA out-of-tree drivers (L4T rel-39) -->
-  <project path="kernel/platform/kernel-6.18/ootm/nvidia-public" remote="github" name="LineageOS/android_kernel_nvidia_nvidia-oot" />
-  <project path="kernel/platform/kernel-6.18/nvgpu" remote="github" name="LineageOS/android_kernel_nvidia_nvgpu" />
-  <project path="kernel/platform/kernel-6.18/hwpm" remote="github" name="LineageOS/android_kernel_nvidia_hwpm" />
-  <project path="kernel/platform/kernel-6.18/nvdisplay" remote="github" name="LineageOS/android_kernel_nvidia_display" />
+  <project path="kernel/platform/kernel-6.18/ootm/nvidia-public" remote="github" name="LineageOS/android_kernel_nvidia_nvidia-oot" revision="d2236154434fd15b98390e5b89d349c748077af2" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/nvgpu" remote="github" name="LineageOS/android_kernel_nvidia_nvgpu" revision="2aa6d96e989c802f3e0b15f5eef98a4d8f072c06" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/hwpm" remote="github" name="LineageOS/android_kernel_nvidia_hwpm" revision="80b966b1bdc20f896cc9625a84708cbbe4638e38" upstream="lineage-24.0" />
+  <project path="kernel/platform/kernel-6.18/nvdisplay" remote="github" name="LineageOS/android_kernel_nvidia_display" revision="6fb8486a20e87efee8970f6ac29398a4e78bb2a9" upstream="lineage-24.0" />
   <!-- T234 device trees incl. tegra234-p3768-0000+p3767-0005 (Orin Nano dev kit) -->
-  <project path="kernel/platform/kernel-6.18/hardware/nvidia/t23x/nv-public" remote="github" name="LineageOS/android_hardware_nvidia_t23x_nv-public" />
+  <project path="kernel/platform/kernel-6.18/hardware/nvidia/t23x/nv-public" remote="github" name="LineageOS/android_hardware_nvidia_t23x_nv-public" revision="3936b264623cbbf009565ee13d542037d5f8af97" upstream="lineage-24.0" />
 </manifest>

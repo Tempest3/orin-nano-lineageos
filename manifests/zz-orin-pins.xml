@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- orin-lineage: pins for projects defined in other manifests. Named zz-* so repo loads it after
+     roomservice.xml (local manifests load in alphabetical order; extend-project needs the project defined first).
+     concord PINNED 2026-12-06: its upstream BoardConfig.mk switches the kernel to tegra_oot / vendor/nvidia/tegra,
+     which our self-assembled tegra234 layout can't build (notes/docs/findings/kernel-upstream-2026-12-06.md).
+     Unpin as part of the tegra_oot migration. -->
+<manifest>
+  <extend-project name="LineageOS/android_device_nvidia_concord" revision="49f403ba6ecbf6fce734d07fcb3d554596599ff5" upstream="lineage-24.0" />
+</manifest>
