@@ -90,6 +90,28 @@ service orin_watchdogd /system/bin/watchdogd 10 20
     priority -20
     disabled
 
+# Persistent logs (outage 2026-12-05: Ethernet died at 07:06, nothing recorded it; findings/outage-2026-12-05.md).
+#   Android's own logcatd: all buffers incl. kernel, 128 x 4 MB rotating files in /data/misc/logd/logcat*, kept
+#   across reboots and power cuts (cleared only when ro.build.id changes). Read: adb shell ls /data/misc/logd.
+on post-fs-data
+    setprop logd.logpersistd.size 128
+    setprop logd.logpersistd.rotate_kbytes 4096
+    setprop logd.logpersistd.buffer all
+    setprop logd.logpersistd logcatd
+
+# orin_netwatch: Ethernet watchdog. Every 30 s ping the eth0 gateway (2 tries, 3 s each). State line every 5 min
+#   and every failure/recovery to /metadata/orin_netwatch.log (synced; 256 KB, one .1 rotation). After 4 failed
+#   checks (~2 min): state snapshot, then eth0 down/up. After 10 (~5 min): snapshot, then unbind/bind r8169
+#   (0008:01:00.0). Still down: both again every 30 min. Never reboots.
+on property:sys.boot_completed=1
+    start orin_netwatch
+
+service orin_netwatch /system/bin/sh -c "L=/metadata/orin_netwatch.log; S=/sys/class/net/eth0/statistics; P=0008:01:00.0; R=/sys/bus/pci/drivers/r8169; n=0; i=0; g=; lg=; w() { echo $$(date +%m-%d_%H:%M:%S) $$* >> $$L; sync; }; st() { echo carrier=$$(cat /sys/class/net/eth0/carrier 2>&1) oper=$$(cat /sys/class/net/eth0/operstate 2>&1) ip=$$(ip -4 -o addr show eth0 2>&1 | cut -d' ' -f7) gw=$$g rx=$$(cat $$S/rx_packets 2>&1) tx=$$(cat $$S/tx_packets 2>&1) rxerr=$$(cat $$S/rx_errors 2>&1) txerr=$$(cat $$S/tx_errors 2>&1) txdrop=$$(cat $$S/tx_dropped 2>&1); }; snap() { w snapshot; { ip -s link show eth0; ip -4 addr show eth0; ip route show table eth0; cat /proc/net/arp; ethtool eth0 | grep -E 'Speed|Link detected'; grep -E 'eth0|r8169' /proc/interrupts; dmesg | tail -n 80; } >> $$L 2>&1; sync; }; w start; while true; do sleep 30; [ $$(stat -c %s $$L 2>/dev/null || echo 0) -gt 262144 ] && mv $$L $$L.1; g=$$(ip -4 route show table eth0 2>/dev/null | grep '^default' | head -n 1 | cut -d' ' -f3); case x$$g in x[0-9]*) lg=$$g;; esac; if ping -c 2 -W 3 -I eth0 $$lg > /dev/null 2>&1; then [ $$n -gt 0 ] && w recovered after $$n failed checks $$(st); n=0; else n=$$((n+1)); w fail $$n $$(st); if [ $$((n % 60)) -eq 4 ]; then snap; w action: eth0 down/up; ip link set eth0 down; sleep 3; ip link set eth0 up; fi; if [ $$((n % 60)) -eq 10 ]; then snap; w action: r8169 rebind $$P; echo $$P > $$R/unbind; sleep 3; echo $$P > $$R/bind; sleep 5; w after rebind $$(st); fi; fi; i=$$((i+1)); [ $$((i % 10)) -eq 0 ] && w ok $$(st); done"
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+
 # Boot default = Android (NVMe first in BootOrder; nvme-install.sh). Ubuntu on the SD card is the fallback, reached
 #   through UEFI BootNext (one boot). efivarfs is a vendor module (tegra234.fragment). nvme-install.sh writes the SD
 #   entry's BootNext value (4-byte attributes + LE16 entry number) to /metadata/orin_bootnext_sd.bin.
