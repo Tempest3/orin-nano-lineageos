@@ -1,3 +1,5 @@
 __pycache__/
 # Local adb public key of the build host (installed via PRODUCT_ADB_KEYS). Never commit it.
 device/nvidia/orin_nano/security/adb_keys
+# Private layer (own-device extras: adb key, built-in GApps). Never commit it. Template: private.mk.example.
+device/nvidia/orin_nano/private/

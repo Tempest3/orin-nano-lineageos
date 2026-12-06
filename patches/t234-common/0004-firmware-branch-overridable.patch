@@ -1,0 +1,13 @@
+diff --git a/vendor/linux-firmware/t234.mk b/vendor/linux-firmware/t234.mk
+index 5dda090..d90d926 100644
+--- a/vendor/linux-firmware/t234.mk
++++ b/vendor/linux-firmware/t234.mk
+@@ -12,7 +12,7 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
+-DOWNSTREAM_BRANCH    := r36
++DOWNSTREAM_BRANCH    ?= r36
+ T234_DOWNSTREAM_PATH := vendor/nvidia/t234/$(DOWNSTREAM_BRANCH)/firmware
+ 
+ # Upstream firmware

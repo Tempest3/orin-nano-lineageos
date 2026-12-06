@@ -1,0 +1,22 @@
+# GPU (nvgpu + nvmap + host1x syncpoint fences): NVK opens these directly from every process that renders (apps,
+# SurfaceFlinger, the allocator, system_server, bootanim, orinvnc), so they get gpu_device, which those domains
+# already may use (gpu_access). Until build 85 they were unlabeled (u:object_r:device), ~400 AVCs per boot.
+# Debugger/profiler nodes (dbg, prof*) are included for now; split them out before SELinux goes enforcing.
+/dev/nvmap                                      u:object_r:gpu_device:s0
+/dev/host1x-fence                               u:object_r:gpu_device:s0
+/dev/nvgpu(/.*)?                                u:object_r:gpu_device:s0
+/dev/nvhost-[a-z_-]*-gpu                        u:object_r:gpu_device:s0
+
+# Partitions on the M.2 (NVMe, booted by the stock UEFI). concord labels only the eMMC/SD path (3400000.mmc).
+/dev/block/platform/bus@0/14160000\.pcie/by-name/kernel_a       u:object_r:boot_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/kernel-dtb_a   u:object_r:bootloader_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/recovery_a     u:object_r:recovery_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/metadata       u:object_r:metadata_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/MSC            u:object_r:misc_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/super          u:object_r:super_block_device:s0
+/dev/block/platform/bus@0/14160000\.pcie/by-name/userdata       u:object_r:userdata_block_device:s0
+
+# microSD install (sd-deploy.sh layout): concord's 3400000.mmc rules already cover metadata, MSC, super, userdata and
+# kernel-dtb_a; these two names are ours.
+/dev/block/platform/bus@0/3400000\.mmc/by-name/kernel_a         u:object_r:boot_block_device:s0
+/dev/block/platform/bus@0/3400000\.mmc/by-name/recovery_a       u:object_r:recovery_block_device:s0

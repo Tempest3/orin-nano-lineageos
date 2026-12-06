@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 orin-lineage
+
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- No hardware buttons: show the navigation bar. concord leaves it false (only its tablet product overlays
+         it true), so SystemUI created no nav bar at all; boots 40-84 used qemu.hw.mainkeys=0 instead. -->
+    <bool name="config_showNavigationBar">true</bool>
+</resources>

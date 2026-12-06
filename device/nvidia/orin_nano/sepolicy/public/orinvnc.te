@@ -1,0 +1,3 @@
+# orinvnc (native VNC server): declared public so vendor policy can grant it the vendor_public Mesa/minigbm
+# properties it reads through NVK and minigbm (sepolicy/vendor/orinvnc.te). Rules stay in sepolicy/private.
+type orinvnc, domain;

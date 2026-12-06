@@ -45,21 +45,25 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
     frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml
 
-# adb without a screen to accept the RSA prompt: the build host's public key (~/.android/adbkey.pub).
-PRODUCT_ADB_KEYS := device/nvidia/orin_nano/security/adb_keys
+# GPU firmware (ga10b) from NVIDIA's r39 drop: our nvgpu is L4T rel-39, and R36 firmware fails on the first GPU
+# power-on (boot 18). t234-common's t234.mk defaults to r36 (our patch t234-common 0004 makes it ?=). Must be set
+# before the concord inherit. Retires scripts/gpu-fw-r39.sh.
+DOWNSTREAM_BRANCH := r39
 
 $(call inherit-product, device/nvidia/concord/device.mk)
 
 PRODUCT_CHARACTERISTICS := tablet
 
+# Touch features: no touchscreen, but mouse/VNC input must count as touch ("faketouch"): without it
+# WindowManagerService isTouchOrFaketouchDevice() is false, accessibility dispatchGesture throws, and Play filters
+# apps that mark touchscreen optional. jazzhand.xml declares touchscreen.multitouch.jazzhand + faketouch.
+# Replaces the INTERIM frameworks-native 0001 patch of tablet_core_hardware.xml (dropped in build 85).
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/tablet_core_hardware.xml:system/etc/permissions/tablet_core_hardware.xml
+    frameworks/native/data/etc/tablet_core_hardware.xml:system/etc/permissions/tablet_core_hardware.xml \
+    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml
 
-# GApps: MindTheGapps build-time package for Android 17 (vendor/gapps, branch cinnamonbun; local manifest
-# orin-lineage/manifests/orin-device.xml). Installs to product; first boot needs a wiped userdata (nvme-install
-# formats it). Play certification: register the GSF ID at google.com/android/uncertified (2026-11-29).
-$(call inherit-product, vendor/gapps/arm64/arm64-vendor.mk)
+# Framework overrides (both builds): navigation bar on (config_showNavigationBar).
+PRODUCT_PACKAGES += OrinNanoFrameworksOverlay
 
-# orinvnc: native VNC server (vnc/; LibVNCServer from external/libvncserver, local manifest orin-vnc.xml).
-# Off until persist.orinvnc.enable=1 and a password file exist; Tailscale + localhost only.
-PRODUCT_PACKAGES += orinvnc
+# Headless layer (orinvnc, virtual phone display): headless/headless.mk, lineage_orin_nano_headless only.
+# adb key + built-in GApps: private layer (private/, gitignored), lineage_orin_nano_headless only.

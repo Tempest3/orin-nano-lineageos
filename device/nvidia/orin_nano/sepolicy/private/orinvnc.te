@@ -1,5 +1,6 @@
 # orinvnc: native VNC server (device/nvidia/orin_nano/vnc). Bring-up boots permissive; tighten from logged AVCs.
-type orinvnc, domain, coredomain;
+# The type itself is public (sepolicy/public/orinvnc.te), like AOSP's system daemons.
+typeattribute orinvnc coredomain;
 type orinvnc_exec, system_file_type, exec_type, file_type;
 type orinvnc_data_file, file_type, data_file_type, core_data_file_type;
 

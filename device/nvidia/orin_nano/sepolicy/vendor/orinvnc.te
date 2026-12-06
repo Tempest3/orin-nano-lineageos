@@ -1,0 +1,5 @@
+# orinvnc renders through NVK/Zink and allocates through minigbm, which read their vendor_public settings
+# (vendor.mesa.*, vendor.minigbm.*). Logged after a viewer connected (boot 65); optional overrides, so denied reads
+# only fell back to defaults.
+get_prop(orinvnc, vendor_mesa_prop)
+get_prop(orinvnc, vendor_minigbm_prop)

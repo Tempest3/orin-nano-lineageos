@@ -1,0 +1,12 @@
+//
+// Copyright (C) 2026 orin-lineage
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Framework resource overrides for both builds. Replaces the qemu.hw.mainkeys=0 emulator hack (build 85).
+runtime_resource_overlay {
+    name: "OrinNanoFrameworksOverlay",
+    sdk_version: "current",
+    soc_specific: true,
+}

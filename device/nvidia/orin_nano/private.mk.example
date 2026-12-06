@@ -1,0 +1,12 @@
+#
+# Template for the private layer of the headless build. Copy to private/private.mk (the private/ folder is
+# gitignored) and adjust. lineage_orin_nano_headless.mk includes private/private.mk only if it exists.
+#
+
+# Optional: preinstall your own adb key, so adb works without accepting the prompt on a screen.
+# Put the build host's ~/.android/adbkey.pub into private/adb_keys first. Anyone holding the matching private key
+# gets adb (root on userdebug) on every device running this image: never share an image built with it.
+#PRODUCT_ADB_KEYS := device/nvidia/orin_nano/private/adb_keys
+
+# Optional: GApps built in (needs vendor/gapps from MindTheGapps' build-time repository in your local manifest).
+#$(call inherit-product, vendor/gapps/arm64/arm64-vendor.mk)

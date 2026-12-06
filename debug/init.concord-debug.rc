@@ -71,10 +71,7 @@ service orin_debug_adb /system/bin/sh -c "setprop service.adb.tcp.port 5555; set
     oneshot
     disabled
 
-# --- orin use case (not debug): headless, remote-controlled, portrait game at 120 Hz. Moves to an orin_nano rc
-#     (device.mk PRODUCT_COPY_FILES) in the next soong re-analysis batch. ---
-# drm_hwcomposer-upstream 0003: the headless display (used when no monitor is connected, or always with
-#   persist.vendor.hwc.drm.force_headless=1) is a phone-like portrait 1080x2400 at 120 Hz, ~6.6" (400 dpi).
+# --- not debug, both builds (move to a common orin_nano rc during the release cleanup) ---
 # Always-on safety (roadmap U3; was debug-only until boot 56): boots 30-32 froze in SC7 suspend with the fan
 #   stopped and the board overheating. Never let Android suspend, and arm the Tegra WDT (tegra186-timer, 30 s
 #   timeout) so a hard hang resets the SoC. Fan: the kernel's step_wise thermal governor drives pwm-fan from
@@ -163,28 +160,9 @@ service orin_reboot_ubuntu /system/bin/sh -c "v=/sys/firmware/efi/efivars/BootNe
     oneshot
     disabled
 
-on init
-    setprop vendor.hwc.drm.headless_mode 1080x2400@120
-    setprop vendor.hwc.drm.headless_dpi 400
-    # concord leaves config_showNavigationBar false (only concord_tab overlays it true) -> SystemUI creates no nav
-    # bar at all. DisplayPolicy's emulator override (read once at system_server start): 0 = nav bar on.
-    setprop qemu.hw.mainkeys 0
-
-# orin_ui: phone-style 3-button navigation for VNC use (as in orin-waydroid): the 3-button overlay, the bar always
-#   visible (apps can't hide it) and kids-mode task bounds (apps lay out above the bar, not behind it; Launcher3
-#   0001 keeps the normal back/home/recents buttons in kids mode).
-#   Density by orientation: portrait (headless phone display) 420 = sw411dp, a typical 1080p phone, 1:1 on a phone
-#   VNC viewer; landscape (a monitor, keyboard+mouse) 240 = 720dp tablet/desktop layout. Live override: wm density.
-#   Remote access is orinvnc (system_ext, its own rc); the droidVNC-NG app-op/idle grants were dropped 2026-12-03.
-on property:sys.boot_completed=1
-    start orin_ui
-
-service orin_ui /system/bin/sh -c "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; settings put secure nav_bar_force_visible 1; settings put secure nav_bar_kids_mode 1; set -- $$(wm size | head -n 1 | tr x ' '); if [ $$3 -lt $$4 ]; then wm density 420; else wm density 240; fi; echo orin_ui: 3-button nav bar, $$3x$$4 density $$(wm density | tail -n 1) > /dev/kmsg"
-    user root
-    group root
-    seclabel u:r:su:s0
-    oneshot
-    disabled
+# Headless display props + orin_ui (3-button nav, density) moved to the headless layer in build 85:
+#   device/nvidia/orin_nano/headless/init.orin_headless.rc. qemu.hw.mainkeys 0 is replaced by the
+#   OrinNanoFrameworksOverlay (config_showNavigationBar true, both builds).
 
 # orin_debug_awake: keep the screen on (the 60 s screen-off timeout blanks the monitor before anyone can look).
 service orin_debug_awake /system/bin/sh -c "svc power stayon true; settings put system screen_off_timeout 1800000; echo orin_debug_awake: stayon set > /dev/kmsg"
