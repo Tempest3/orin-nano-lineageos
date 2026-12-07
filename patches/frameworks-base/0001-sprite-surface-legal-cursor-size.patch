@@ -60,3 +60,27 @@ index 262bf91a1..6f501120e 100644
              // TODO(b/331260947): investigate using a larger surface width with smaller sprites.
              if (update.state.surfaceWidth != desiredWidth ||
                  update.state.surfaceHeight != desiredHeight) {
+diff --git a/libs/input/SpriteIcon.cpp b/libs/input/SpriteIcon.cpp
+index 2f8d4735c..ebb852cb5 100644
+--- a/libs/input/SpriteIcon.cpp
++++ b/libs/input/SpriteIcon.cpp
+@@ -46,13 +46,15 @@ bool SpriteIcon::draw(sp<Surface> surface) const {
+     const int iconWidth = width();
+     const int iconHeight = height();
+ 
++    // Clear the padding with a paint of its own: the icon paint may carry the drop-shadow image
++    // filter, and a CLEAR drawn through an image filter can wipe far more than the rectangle.
++    graphics::Paint clearPaint;
++    clearPaint.setBlendMode(ABLEND_MODE_CLEAR); // clear to transparent
+     if (outBuffer.width > iconWidth) {
+-        paint.setBlendMode(ABLEND_MODE_CLEAR); // clear to transparent
+-        canvas.drawRect({iconWidth, 0, outBuffer.width, iconHeight}, paint);
++        canvas.drawRect({iconWidth, 0, outBuffer.width, iconHeight}, clearPaint);
+     }
+     if (outBuffer.height > iconHeight) {
+-        paint.setBlendMode(ABLEND_MODE_CLEAR); // clear to transparent
+-        canvas.drawRect({0, iconHeight, outBuffer.width, outBuffer.height}, paint);
++        canvas.drawRect({0, iconHeight, outBuffer.width, outBuffer.height}, clearPaint);
+     }
+ 
+     status = surface->unlockAndPost();
