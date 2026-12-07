@@ -1,0 +1,228 @@
+From 6864f8e920a847785101f9e461075a745589ea3a Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Mon, 7 Dec 2026 12:40:10 -0500
+Subject: [PATCH 20/21] nvk: emulate a second graphics queue for Android
+
+HWUI's skiavk pipeline (Android 14+) asks for two queues in a graphics
+family and aborts with fewer; NVK has one. For the Android framework
+only (engine "android framework", API >= 34), report a second queue
+that aliases the first through vk_queue_set_emulated(): it has no
+kernel context and submits through the real queue under its lock.
+
+Queues are destroyed in reverse creation order, so every alias goes
+before the real queue whose vk_queue_finish() destroys that lock.
+
+Ported from LineageOS Gerrit 517564 (Aaron Kling, based on turnip) to
+our tree, with a list walk instead of a fixed 64-entry queue array.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz97P4qyDXfayrjHnanc
+---
+ src/nouveau/vulkan/nvk_device.c          | 38 ++++++++++++++++++------
+ src/nouveau/vulkan/nvk_physical_device.c | 19 ++++++++++++
+ src/nouveau/vulkan/nvk_physical_device.h |  3 ++
+ src/nouveau/vulkan/nvk_queue.c           | 37 +++++++++++++++--------
+ src/nouveau/vulkan/nvk_queue.h           |  3 +-
+ 5 files changed, 78 insertions(+), 22 deletions(-)
+
+diff --git a/src/nouveau/vulkan/nvk_device.c b/src/nouveau/vulkan/nvk_device.c
+index d60ab88b1d8..f91163321e4 100644
+--- a/src/nouveau/vulkan/nvk_device.c
++++ b/src/nouveau/vulkan/nvk_device.c
+@@ -205,6 +205,19 @@ init_dispatch_tables(struct nvk_device *dev)
+    add_entrypoints(&b, &vk_common_device_entrypoints, NVK_DISPATCH_TABLE_COUNT);
+ }
+ 
++/* Queues are created in order, so an emulated queue always follows the real
++ * queue it aliases.  Destroy them in reverse so every alias goes first: the
++ * real queue's vk_queue_finish() destroys the lock its aliases submit under.
++ */
++static void
++nvk_device_destroy_queues(struct nvk_device *dev)
++{
++   list_for_each_entry_safe_rev(struct vk_queue, iter, &dev->vk.queues, link) {
++      struct nvk_queue *queue = container_of(iter, struct nvk_queue, vk);
++      nvk_queue_destroy(dev, queue);
++   }
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
+                  const VkDeviceCreateInfo *pCreateInfo,
+@@ -366,7 +379,20 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
+ 
+       for (unsigned i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
+          for (unsigned q = 0; q < pCreateInfo->pQueueCreateInfos[i].queueCount; q++) {
+-            result = nvk_queue_create(dev, &pCreateInfo->pQueueCreateInfos[i], q);
++            /* For the emulated second queue, share the first queue's kernel
++             * submitqueue rather than creating a new one.
++             */
++            uint32_t qfi = pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex;
++            struct nvk_queue *base_queue = NULL;
++            vk_foreach_queue_safe(iter, &dev->vk) {
++               if (iter->queue_family_index == qfi && iter->index_in_family == 0)
++                  base_queue = container_of(iter, struct nvk_queue, vk);
++            }
++            bool emulated = (q > 0 &&
++                             (int) qfi == pdev->emulate_second_queue);
++
++            result = nvk_queue_create(dev, &pCreateInfo->pQueueCreateInfos[i], q,
++                                      emulated ? base_queue : NULL);
+             if (result != VK_SUCCESS)
+                goto fail_queues;
+          }
+@@ -401,10 +427,7 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
+ fail_mem_cache:
+    vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
+ fail_queues:
+-   vk_foreach_queue_safe(iter, &dev->vk) {
+-      struct nvk_queue *queue = container_of(iter, struct nvk_queue, vk);
+-      nvk_queue_destroy(dev, queue);
+-   }
++   nvk_device_destroy_queues(dev);
+    if (dev->vab_memory)
+       nvkmd_mem_unref(dev->vab_memory);
+ fail_slm:
+@@ -455,10 +478,7 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+ 
+    vk_pipeline_cache_destroy(dev->vk.mem_cache, NULL);
+ 
+-   vk_foreach_queue_safe(iter, &dev->vk) {
+-      struct nvk_queue *queue = container_of(iter, struct nvk_queue, vk);
+-      nvk_queue_destroy(dev, queue);
+-   }
++   nvk_device_destroy_queues(dev);
+ 
+    if (dev->vab_memory)
+       nvkmd_mem_unref(dev->vab_memory);
+diff --git a/src/nouveau/vulkan/nvk_physical_device.c b/src/nouveau/vulkan/nvk_physical_device.c
+index 0e8ef0eabe0..13c4c5e8c8f 100644
+--- a/src/nouveau/vulkan/nvk_physical_device.c
++++ b/src/nouveau/vulkan/nvk_physical_device.c
+@@ -1757,6 +1757,23 @@ nvk_create_drm_physical_device(struct vk_instance *_instance,
+ 
+    pdev->vk.supported_sync_types = nvkmd->sync_types;
+ 
++   /* Since Android 14, HWUI's skiavk pipeline asks for two queues in a
++    * graphics family (webview gets the second) and aborts with fewer.  For
++    * the framework only, report a second queue that aliases the first.
++    */
++   pdev->emulate_second_queue = -1;
++#if defined(VK_USE_PLATFORM_ANDROID_KHR) && ANDROID_API_LEVEL >= 34
++   if (instance->vk.app_info.engine_name &&
++       strcmp(instance->vk.app_info.engine_name, "android framework") == 0) {
++      for (unsigned i = 0; i < pdev->queue_family_count; i++) {
++         if (pdev->queue_families[i].queue_flags & VK_QUEUE_GRAPHICS_BIT) {
++            pdev->emulate_second_queue = i;
++            break;
++         }
++      }
++   }
++#endif
++
+ #ifdef NVK_USE_WSI_PLATFORM
+    result = nvk_init_wsi(pdev);
+    if (result != VK_SUCCESS)
+@@ -1893,6 +1910,8 @@ nvk_GetPhysicalDeviceQueueFamilyProperties2(
+       vk_outarray_append_typed(VkQueueFamilyProperties2, &out, p) {
+          p->queueFamilyProperties.queueFlags = queue_family->queue_flags;
+          p->queueFamilyProperties.queueCount = queue_family->queue_count;
++         if (pdev->emulate_second_queue == (int)i)
++            p->queueFamilyProperties.queueCount = 2;
+          if (queue_family->queue_flags &
+              (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT |
+               VK_QUEUE_TRANSFER_BIT)) {
+diff --git a/src/nouveau/vulkan/nvk_physical_device.h b/src/nouveau/vulkan/nvk_physical_device.h
+index 69cbe0326dc..7599f98b127 100644
+--- a/src/nouveau/vulkan/nvk_physical_device.h
++++ b/src/nouveau/vulkan/nvk_physical_device.h
+@@ -57,6 +57,9 @@ struct nvk_physical_device {
+ 
+    struct nvk_queue_family queue_families[3];
+    uint8_t queue_family_count;
++
++   /** Queue family index with an emulated second queue, or -1 if none */
++   int emulate_second_queue;
+ };
+ 
+ static inline uint32_t
+diff --git a/src/nouveau/vulkan/nvk_queue.c b/src/nouveau/vulkan/nvk_queue.c
+index 743558bb8c3..4fc1c87cc8b 100644
+--- a/src/nouveau/vulkan/nvk_queue.c
++++ b/src/nouveau/vulkan/nvk_queue.c
+@@ -551,7 +551,8 @@ get_queue_global_priority(const VkDeviceQueueCreateInfo *pCreateInfo)
+ VkResult
+ nvk_queue_create(struct nvk_device *dev,
+                  const VkDeviceQueueCreateInfo *pCreateInfo,
+-                 uint32_t index_in_family)
++                 uint32_t index_in_family,
++                 struct nvk_queue *shared_queue)
+ {
+    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+    VkResult result;
+@@ -587,6 +588,16 @@ nvk_queue_create(struct nvk_device *dev,
+    if (result != VK_SUCCESS)
+       goto fail_alloc;
+ 
++   if (shared_queue) {
++      /* Emulated queue: the common runtime redirects its submissions to the
++       * real queue, so it needs no kernel context of its own.  The real
++       * queue's priority is the one that takes effect on the hardware; the
++       * priority requested for the alias has already been validated above.
++       */
++      vk_queue_set_emulated(&queue->vk, &shared_queue->vk);
++      return VK_SUCCESS;
++   }
++
+    nvk_queue_heap_state_init(&queue->heap_state);
+    nvk_queue_slm_state_init(&queue->slm_state);
+ 
+@@ -658,18 +669,20 @@ fail_alloc:
+ void
+ nvk_queue_destroy(struct nvk_device *dev, struct nvk_queue *queue)
+ {
+-   nvk_mem_stream_sync(dev, &queue->push_stream, queue->exec_ctx);
+-   nvk_mem_stream_finish(dev, &queue->push_stream);
+-   if (queue->draw_cb0 != NULL) {
+-      nvk_upload_queue_sync(dev, &dev->upload);
+-      nvkmd_mem_unref(queue->draw_cb0);
++   if (!vk_queue_is_emulated(&queue->vk)) {
++      nvk_mem_stream_sync(dev, &queue->push_stream, queue->exec_ctx);
++      nvk_mem_stream_finish(dev, &queue->push_stream);
++      if (queue->draw_cb0 != NULL) {
++         nvk_upload_queue_sync(dev, &dev->upload);
++         nvkmd_mem_unref(queue->draw_cb0);
++      }
++      nvk_queue_slm_state_finish(dev, &queue->slm_state);
++      nvk_queue_heap_state_finish(dev, &queue->heap_state);
++      if (queue->bind_ctx != NULL)
++         nvkmd_ctx_destroy(queue->bind_ctx);
++      if (queue->exec_ctx != NULL)
++         nvkmd_ctx_destroy(queue->exec_ctx);
+    }
+-   nvk_queue_slm_state_finish(dev, &queue->slm_state);
+-   nvk_queue_heap_state_finish(dev, &queue->heap_state);
+-   if (queue->bind_ctx != NULL)
+-      nvkmd_ctx_destroy(queue->bind_ctx);
+-   if (queue->exec_ctx != NULL)
+-      nvkmd_ctx_destroy(queue->exec_ctx);
+    vk_queue_finish(&queue->vk);
+    vk_free(&dev->vk.alloc, queue);
+ }
+diff --git a/src/nouveau/vulkan/nvk_queue.h b/src/nouveau/vulkan/nvk_queue.h
+index bcb82dc9411..96c23c35201 100644
+--- a/src/nouveau/vulkan/nvk_queue.h
++++ b/src/nouveau/vulkan/nvk_queue.h
+@@ -113,7 +113,8 @@ nvk_queue_subchannels_from_engines(enum nvkmd_engines engines)
+ 
+ VkResult nvk_queue_create(struct nvk_device *dev,
+                           const VkDeviceQueueCreateInfo *pCreateInfo,
+-                          uint32_t index_in_family);
++                          uint32_t index_in_family,
++                          struct nvk_queue *shared_queue);
+ 
+ void nvk_queue_destroy(struct nvk_device *dev, struct nvk_queue *queue);
+ 
+-- 
+2.56.1
+

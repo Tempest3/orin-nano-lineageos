@@ -1,0 +1,294 @@
+From 390b8b493d5e674ef7c7533d8662e82f6a6f240a Mon Sep 17 00:00:00 2001
+From: tempest3 <konrad_f22@hotmail.com>
+Date: Mon, 7 Dec 2026 12:40:11 -0500
+Subject: [PATCH 21/21] nvk/android: support AHardwareBuffer import/export
+
+Skia's Vulkan backends (SurfaceFlinger RenderEngine skiavk, HWUI
+skiavk) wrap every buffer as an AHardwareBuffer and abort when the
+driver lacks VK_ANDROID_external_memory_android_hardware_buffer.
+
+- nvk_image_init() is vk_image_init() plus nvk_image_init_layout().
+  An AHB image stops after vk_android_init_deferred_image(); its
+  layout is built at bind time from vk_android_get_ahb_layout() as an
+  explicit DRM modifier, so it matches what gralloc allocated.
+- AllocateMemory imports the AHB's dma-buf (the AHB keeps the fd) and
+  marks it shared, so it is never compressed.
+- Image and buffer format queries report AHB through the runtime.
+- NVK_ANDROID_AHB=0 (debug.mesa.nvk.android.ahb=false) hides it.
+
+Ported from LineageOS Gerrit 517565 (Mauro Rossi). Unlike that change,
+the deferred path runs at all (it tested the AHB type on a zeroed
+image), vk_image_init() runs once, and a dedicated allocation does not
+read the planes of an image that has no layout yet.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ptkz97P4qyDXfayrjHnanc
+---
+ src/nouveau/vulkan/nvk_buffer.c          |   7 ++
+ src/nouveau/vulkan/nvk_device_memory.c   |  39 ++++++++-
+ src/nouveau/vulkan/nvk_image.c           | 103 +++++++++++++++++++++--
+ src/nouveau/vulkan/nvk_physical_device.c |   6 ++
+ 4 files changed, 147 insertions(+), 8 deletions(-)
+
+diff --git a/src/nouveau/vulkan/nvk_buffer.c b/src/nouveau/vulkan/nvk_buffer.c
+index 390b68e61e0..f1ec5cefd65 100644
+--- a/src/nouveau/vulkan/nvk_buffer.c
++++ b/src/nouveau/vulkan/nvk_buffer.c
+@@ -11,6 +11,7 @@
+ #include "nvk_physical_device.h"
+ #include "nvk_queue.h"
+ #include "nvkmd/nvkmd.h"
++#include "vk_android.h"
+ 
+ #define NVK_BUFFER_CREATE_CAPTURE_REPLAY_BITS \
+    (VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT | \
+@@ -247,6 +248,12 @@ nvk_GetPhysicalDeviceExternalBufferProperties(
+       pExternalBufferProperties->externalMemoryProperties =
+          nvk_dma_buf_mem_props;
+       return;
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID:
++      vk_android_get_ahb_buffer_properties(physicalDevice, pExternalBufferInfo,
++                                           pExternalBufferProperties);
++      return;
++#endif
+    default:
+       goto unsupported;
+    }
+diff --git a/src/nouveau/vulkan/nvk_device_memory.c b/src/nouveau/vulkan/nvk_device_memory.c
+index e0760ea48c4..63849c55c02 100644
+--- a/src/nouveau/vulkan/nvk_device_memory.c
++++ b/src/nouveau/vulkan/nvk_device_memory.c
+@@ -15,6 +15,10 @@
+ #include <inttypes.h>
+ #include <sys/mman.h>
+ 
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++#include <vndk/hardware_buffer.h>
++#endif
++
+ /* Supports opaque fd only */
+ const VkExternalMemoryProperties nvk_opaque_fd_mem_props = {
+    .externalMemoryFeatures =
+@@ -157,6 +161,14 @@ nvk_AllocateMemory(VkDevice device,
+    if (fd_info != NULL)
+       handle_types |= fd_info->handleType;
+ 
++   /* The runtime has set ahardware_buffer for an AHB import, and for an AHB
++    * export allocation it has already allocated one from gralloc.  Either way
++    * the memory is the AHB's dma-buf, imported below.
++    */
++   const bool is_ahb = mem->vk.ahardware_buffer != NULL;
++   if (is_ahb)
++      handle_types |= VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++
+    const bool not_shared = handle_types == 0;
+    bool pinned_to_vram = false;
+ 
+@@ -172,7 +184,11 @@ nvk_AllocateMemory(VkDevice device,
+ 
+       mem->dedicated_image = image;
+ 
+-      if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
++      if (is_ahb) {
++         /* The layout comes from gralloc at bind time (an AHB image has no
++          * planes yet) and the BO's kind is gralloc's: nothing to pick here.
++          */
++      } else if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
+           image->vk.drm_format_mod != DRM_FORMAT_MOD_LINEAR) {
+          /* This image might be shared with GL so we need to set the BO flags
+           * such that GL can bind and use it.
+@@ -215,8 +231,25 @@ nvk_AllocateMemory(VkDevice device,
+    const uint64_t aligned_size =
+       align64(pAllocateInfo->allocationSize, alignment);
+ 
+-   const bool is_import = fd_info && fd_info->handleType;
+-   if (is_import) {
++   const bool is_fd_import = fd_info && fd_info->handleType;
++   const bool is_import = is_fd_import || is_ahb;
++   if (is_ahb) {
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++      /* The AHB keeps ownership of its fd; nvkmd only imports it */
++      const native_handle_t *handle =
++         AHardwareBuffer_getNativeHandle(mem->vk.ahardware_buffer);
++      if (handle == NULL || handle->numFds < 1) {
++         result = vk_error(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++         goto fail_alloc;
++      }
++      result = nvkmd_dev_import_dma_buf(dev->nvkmd, &dev->vk.base,
++                                        handle->data[0], alignment, &mem->mem);
++      if (result != VK_SUCCESS)
++         goto fail_alloc;
++#else
++      UNREACHABLE("AHardwareBuffer memory outside Android");
++#endif
++   } else if (is_fd_import) {
+       assert(fd_info->handleType ==
+                VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
+              fd_info->handleType ==
+diff --git a/src/nouveau/vulkan/nvk_image.c b/src/nouveau/vulkan/nvk_image.c
+index 171ff1adf21..faac20dd40b 100644
+--- a/src/nouveau/vulkan/nvk_image.c
++++ b/src/nouveau/vulkan/nvk_image.c
+@@ -555,6 +555,25 @@ nvk_GetPhysicalDeviceImageFormatProperties2(
+    }
+ 
+    const VkExternalMemoryProperties *ext_mem_props = NULL;
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   if (external_info != NULL && external_info->handleType ==
++       VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID) {
++      /* Fills VkExternalImageFormatProperties and
++       * VkAndroidHardwareBufferUsageANDROID; ext_mem_props stays NULL so the
++       * loop below leaves them alone.
++       */
++      VkResult result = vk_android_get_ahb_image_properties(
++         physicalDevice, pImageFormatInfo, pImageFormatProperties);
++      if (result != VK_SUCCESS)
++         return result;
++
++      /* The layout comes from gralloc as an explicit DRM modifier at bind
++       * time, so keep the same limits as VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT.
++       */
++      maxMipLevels = 1;
++      maxArraySize = 1;
++   } else
++#endif
+    if (external_info != NULL && external_info->handleType != 0) {
+       bool tiling_has_explicit_layout;
+       switch (pImageFormatInfo->tiling) {
+@@ -864,15 +883,17 @@ nvk_image_can_compress(const struct nvk_physical_device *pdev,
+    return true;
+ }
+ 
++/* Everything after vk_image_init(): the plane layouts.  Runs at CreateImage
++ * time, or at bind time for AHardwareBuffer images, whose layout is only
++ * known once the buffer is.
++ */
+ static VkResult
+-nvk_image_init(struct nvk_device *dev,
+-               struct nvk_image *image,
+-               const VkImageCreateInfo *pCreateInfo)
++nvk_image_init_layout(struct nvk_device *dev,
++                      struct nvk_image *image,
++                      const VkImageCreateInfo *pCreateInfo)
+ {
+    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+ 
+-   vk_image_init(&dev->vk, &image->vk, pCreateInfo);
+-
+    nil_image_usage_flags usage = 0;
+    if (image->vk.tiling == VK_IMAGE_TILING_LINEAR)
+       usage |= NIL_IMAGE_USAGE_LINEAR_BIT;
+@@ -1231,6 +1252,59 @@ nvk_image_init(struct nvk_device *dev,
+    return VK_SUCCESS;
+ }
+ 
++static VkResult
++nvk_image_init(struct nvk_device *dev,
++               struct nvk_image *image,
++               const VkImageCreateInfo *pCreateInfo)
++{
++   vk_image_init(&dev->vk, &image->vk, pCreateInfo);
++
++   /* An AHardwareBuffer image gets its layout from the buffer, which is
++    * only known at vkBindImageMemory2() (nvk_image_init_ahb_layout()).  The
++    * runtime keeps a copy of the create info with DRM modifier tiling.
++    */
++   if (vk_image_is_android_hardware_buffer(&image->vk)) {
++      return vk_android_init_deferred_image(&dev->vk, &image->vk,
++                                            pCreateInfo, NULL);
++   }
++
++   return nvk_image_init_layout(dev, image, pCreateInfo);
++}
++
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++static VkResult
++nvk_image_init_ahb_layout(struct nvk_device *dev,
++                          struct nvk_image *image,
++                          struct nvk_device_memory *mem)
++{
++   VkImageCreateInfo *create_info = image->vk.android_deferred_create_info;
++   VkResult result;
++
++   /* AHB images can only be bound to memory imported from an AHB */
++   if (mem->vk.ahardware_buffer == NULL)
++      return vk_error(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++
++   VkImageDrmFormatModifierExplicitCreateInfoEXT eci;
++   VkSubresourceLayout layouts[NVK_MAX_IMAGE_PLANES];
++   result = vk_android_get_ahb_layout(mem->vk.ahardware_buffer, &eci,
++                                      layouts, NVK_MAX_IMAGE_PLANES);
++   if (result != VK_SUCCESS)
++      return result;
++
++   /* The deferred create info already has DRM modifier tiling (so does
++    * image->vk.tiling); the explicit modifier and plane layouts make
++    * nvk_image_init_layout() use the gralloc layout as is.
++    */
++   __vk_append_struct(create_info, &eci);
++   result = nvk_image_init_layout(dev, image, create_info);
++
++   vk_free2(&dev->vk.alloc, NULL, create_info);
++   image->vk.android_deferred_create_info = NULL;
++
++   return result;
++}
++#endif
++
+ static VkResult
+ nvk_image_plane_alloc_va_kind(struct nvk_device *dev,
+                               const struct nvk_image *image,
+@@ -1289,6 +1363,16 @@ static void
+ nvk_image_finish(struct nvk_device *dev, struct nvk_image *image,
+                  const VkAllocationCallbacks *pAllocator)
+ {
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   /* An AHB image destroyed before it was bound has no layout yet */
++   if (image->vk.android_deferred_create_info != NULL) {
++      vk_free2(&dev->vk.alloc, NULL, image->vk.android_deferred_create_info);
++      image->vk.android_deferred_create_info = NULL;
++      vk_image_finish(&image->vk);
++      return;
++   }
++#endif
++
+    for (uint8_t plane = 0; plane < image->plane_count; plane++) {
+       nvk_image_plane_finish(dev, &image->planes[plane],
+                              image->vk.create_flags, pAllocator);
+@@ -1768,6 +1852,15 @@ nvk_bind_image_memory(struct nvk_device *dev,
+ #endif
+ 
+    assert(mem != NULL);
++
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   if (image->vk.android_deferred_create_info != NULL) {
++      result = nvk_image_init_ahb_layout(dev, image, mem);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++#endif
++
+    if (image->disjoint) {
+       const VkBindImagePlaneMemoryInfo *plane_info =
+          vk_find_struct_const(info->pNext, BIND_IMAGE_PLANE_MEMORY_INFO);
+diff --git a/src/nouveau/vulkan/nvk_physical_device.c b/src/nouveau/vulkan/nvk_physical_device.c
+index 13c4c5e8c8f..737fbfc5f77 100644
+--- a/src/nouveau/vulkan/nvk_physical_device.c
++++ b/src/nouveau/vulkan/nvk_physical_device.c
+@@ -325,6 +325,12 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
+       .AMD_buffer_marker = true,
+ #ifdef VK_USE_PLATFORM_ANDROID_KHR
+       .ANDROID_native_buffer = vk_android_get_ugralloc() != NULL,
++      /* NVK_ANDROID_AHB=0 (Android: debug.mesa.nvk.android.ahb=false)
++       * hides it again, should an app take a broken AHB path.
++       */
++      .ANDROID_external_memory_android_hardware_buffer =
++         vk_android_get_ugralloc() != NULL &&
++         debug_get_bool_option("NVK_ANDROID_AHB", true),
+ #endif
+       .GOOGLE_decorate_string = true,
+ #ifdef NVK_USE_WSI_PLATFORM
+-- 
+2.56.1
+
