@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Remote access</string>
+    <string name="settings_summary">Control this device from another device (VNC)</string>
+
+    <string name="section_status">Status</string>
+    <string name="section_access">Access</string>
+    <string name="section_identity">Check before connecting the first time</string>
+    <string name="section_steps">Recommended setup</string>
+
+    <string name="enable_title">Remote access</string>
+    <string name="enable_summary">VNC server on port %1$s</string>
+    <string name="not_running">Remote access is off or starting.</string>
+
+    <string name="default_password_warning">The default password is still set. Anyone on your network who knows it can see this screen. Change it now.</string>
+    <string name="credentials_title">Username and password</string>
+    <string name="credentials_summary">Username: %1$s</string>
+    <string name="credentials_dialog_title">Change username and password</string>
+    <string name="username_hint">Username</string>
+    <string name="password_hint">New password (at least 8 characters)</string>
+    <string name="password_confirm_hint">New password again</string>
+    <string name="passwords_differ">The passwords do not match.</string>
+    <string name="credentials_note">Connected viewers are disconnected; log in again with the new password.</string>
+
+    <string name="lan_title">LAN access</string>
+    <string name="lan_summary">Viewers on your home network can connect. Turn this off once Tailscale works.</string>
+    <string name="full_title">Full device control</string>
+    <string name="full_summary_on">Lock screen and protected windows are visible and usable remotely.</string>
+    <string name="full_summary_limited">Limited mode: protected windows show black, and input is ignored while the device is locked.</string>
+    <string name="full_needs_password">Change the default password first.</string>
+    <string name="full_needs_lan_off">Turn off LAN access first (connect over Tailscale).</string>
+    <string name="full_confirm">With full device control, anyone who has your remote-access password can unlock and use this device remotely. Turn it on?</string>
+    <string name="compat_title">Compatibility mode for basic viewers</string>
+    <string name="compat_summary">Old VNC password login: only the first 8 characters of the password count, and the connection is not encrypted. Use only over Tailscale.</string>
+    <string name="compat_dialog">Enter your remote-access password to turn on compatibility mode. Its first 8 characters become the VNC password.</string>
+
+    <string name="addresses">LAN: %1$s\nTailscale: %2$s\nConnected viewers: %3$s</string>
+    <string name="none">none</string>
+    <string name="fingerprints">VeNCrypt (AVNC, TigerVNC, OpenScreens) certificate SHA-256:\n%1$s\n\nRSA-AES (RealVNC Viewer, Screens) key signature:\n%2$s</string>
+    <string name="steps">1. Connect a viewer over your home network with the default login (tempest3 / Orin-Lineage-VNC), or use a monitor and keyboard.\n2. Finish the setup wizard.\n3. Change the username and password here.\n4. Install Tailscale from the Play Store, sign in, and reconnect your viewer to the Tailscale address.\n5. Turn off LAN access.\n6. Optional: turn on full device control, and only then set a screen lock.</string>
+
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="error_title">Not changed</string>
+    <string name="error_socket">Cannot reach the VNC server. Is remote access on?</string>
+
+    <string name="notification_channel">Remote access</string>
+    <string name="notification_title">Change the remote-access password</string>
+    <string name="notification_text">The default VNC password is still set. Tap to change it.</string>
+    <string name="mdns_name">Orin Nano</string>
+</resources>

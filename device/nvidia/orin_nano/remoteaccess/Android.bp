@@ -1,0 +1,27 @@
+// Remote access settings (notes: findings/first-boot-access.md): the settings screen for orinvnc (credentials,
+// LAN access, full device control, compatibility mode), the "change the default password" notification, the
+// mDNS announcement (_rfb._tcp) while LAN access is on, and the device-locked state for orinvnc's limited mode.
+// Runs as uid system (orinvnc's control socket only accepts system/root), persistent.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "OrinRemoteAccess",
+    system_ext_specific: true,
+    privileged: true,
+    certificate: "platform",
+    platform_apis: true,
+    // Listed, not globbed: a new file in a glob means a soong re-analysis.
+    srcs: [
+        "src/org/orinlineage/remoteaccess/OrinVnc.java",
+        "src/org/orinlineage/remoteaccess/RemoteAccessActivity.java",
+        "src/org/orinlineage/remoteaccess/RemoteAccessApp.java",
+    ],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    optimize: {
+        enabled: false,
+    },
+}
