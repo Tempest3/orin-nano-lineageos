@@ -1,0 +1,15 @@
+diff --git a/initfiles/init.t23x_common.rc b/initfiles/init.t23x_common.rc
+--- a/initfiles/init.t23x_common.rc
++++ b/initfiles/init.t23x_common.rc
+@@ -8,6 +8,11 @@ on init
+     # (ComputeWindowScalingTaps) and wedges nvidia-drm (flip event timeout, EBUSY forever) -> frozen display
+     # (orin boots 46-47, Settings > Safety & emergency).
+     setprop vendor.hwc.drm.scale_with_gpu 1
++
++    # STOPGAP (orin boot 77): drm_hwcomposer uses only the primary plane (all layers GPU-composited). On a
++    # monitor, nvkms rejected every multi-plane flip (cursor sprite 48x48 is no legal cursor size) -> a failed
++    # commit per frame, ~37 fps video, sluggish UI. Drop once the cursor/overlay planes work.
++    setprop ro.vendor.hwc.drm.disable_planes 1
+
+ on boot
+ # Power management settings
