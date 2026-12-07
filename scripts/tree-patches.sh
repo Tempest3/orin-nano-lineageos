@@ -7,7 +7,7 @@ PROJ=/run/media/tempest3/android_drive/main
 LOS=$PROJ/src/lineage
 for tree in minigbm-upstream:external/minigbm-upstream t234-common:device/nvidia/t234-common \
             drm_hwcomposer-upstream:external/drm_hwcomposer-upstream Launcher3:packages/apps/Launcher3 \
-            frameworks-native:frameworks/native \
+            frameworks-native:frameworks/native frameworks-base:frameworks/base \
             libvncserver:external/libvncserver mainline-common:device/mainline/common \
             system-core:system/core tegra-common:device/nvidia/tegra-common; do
   # Ordered series: a later patch may rewrite lines of an earlier one (minigbm 0004 over 0003), so the

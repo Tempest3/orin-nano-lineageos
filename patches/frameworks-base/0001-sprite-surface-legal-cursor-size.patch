@@ -1,0 +1,62 @@
+diff --git a/libs/input/SpriteController.cpp b/libs/input/SpriteController.cpp
+index 262bf91a1..6f501120e 100644
+--- a/libs/input/SpriteController.cpp
++++ b/libs/input/SpriteController.cpp
+@@ -24,8 +24,34 @@
+ #include <gui/Surface.h>
+ #include <utils/String8.h>
+ 
++#include <algorithm>
++#include <initializer_list>
++
+ namespace android {
+ 
++namespace {
++
++// Hardware cursor planes accept only a few square sizes (NVIDIA T234: 32, 64, 128 or 256 pixels),
++// so a sprite surface of any other size (the default pointer is 48x48) is rejected for the cursor
++// plane on every frame. Pad the surface to the next square size that such planes take; the icon
++// is drawn at the top-left and SpriteIcon::draw clears the padding to transparent, so the hotspot
++// and the look are unchanged. Sprites larger than 256 keep their own size.
++int32_t paddedSpriteSize(int32_t width, int32_t height) {
++    const int32_t size = std::max(width, height);
++    for (int32_t legal : {32, 64, 128, 256}) {
++        if (size <= legal) return legal;
++    }
++    return -1;
++}
++
++void spriteSurfaceSize(const SpriteIcon& icon, int32_t* width, int32_t* height) {
++    const int32_t padded = paddedSpriteSize(icon.width(), icon.height());
++    *width = padded > 0 ? padded : icon.width();
++    *height = padded > 0 ? padded : icon.height();
++}
++
++} // namespace
++
+ // --- SpriteController ---
+ 
+ SpriteController::SpriteController(const sp<Looper>& looper,
+@@ -123,8 +149,8 @@ void SpriteController::doUpdateSprites() {
+         SpriteUpdate& update = updates.editItemAt(i);
+ 
+         if (update.state.surfaceControl == NULL && update.state.wantSurfaceVisible()) {
+-            update.state.surfaceWidth = update.state.icon.width();
+-            update.state.surfaceHeight = update.state.icon.height();
++            spriteSurfaceSize(update.state.icon, &update.state.surfaceWidth,
++                              &update.state.surfaceHeight);
+             update.state.surfaceDrawn = false;
+             update.state.surfaceVisible = false;
+             update.state.surfaceControl =
+@@ -146,8 +172,9 @@ void SpriteController::doUpdateSprites() {
+         }
+ 
+         if (update.state.wantSurfaceVisible()) {
+-            int32_t desiredWidth = update.state.icon.width();
+-            int32_t desiredHeight = update.state.icon.height();
++            int32_t desiredWidth;
++            int32_t desiredHeight;
++            spriteSurfaceSize(update.state.icon, &desiredWidth, &desiredHeight);
+             // TODO(b/331260947): investigate using a larger surface width with smaller sprites.
+             if (update.state.surfaceWidth != desiredWidth ||
+                 update.state.surfaceHeight != desiredHeight) {
