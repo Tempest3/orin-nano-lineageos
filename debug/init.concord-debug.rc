@@ -50,6 +50,15 @@ on init
 on post-fs-data
     start orin_debug_zygote
 
+# Trade-in mode would lock our adb on a fresh install (boot 74: the setup wizard calls TradeInModeService.start()
+# while adb_enabled=0, because orin_debug_adb starts adbd directly). start() refuses in state -1. Set after the
+# persistent properties are loaded (an earlier setprop would be overwritten by the stored value).
+on property:ro.persistent_properties.ready=true
+    setprop persist.adb.tradeinmode -1
+
+on property:persist.adb.tradeinmode=1
+    setprop persist.adb.tradeinmode -1
+
 on late-init
     mount debugfs debugfs /sys/kernel/debug
 
