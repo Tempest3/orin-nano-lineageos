@@ -1,8 +1,10 @@
-# orinvnc: native VNC server. Off by default; enable with (as root):
-#   echo -n '<password>' > /data/misc/orinvnc/password; chmod 600 ...; chown graphics:graphics ...
-#   setprop persist.orinvnc.enable 1
+# orinvnc: native VNC server (notes: findings/first-boot-access.md). On by default in the headless build
+# (persist.orinvnc.enable=1, headless.mk); settings live in /data/misc/orinvnc and change only through the Remote
+# access settings app (control socket below). First start: username tempest3, password Orin-Lineage-VNC, LAN
+# access on, limited control.
 # graphics: allowed to create a secure virtual display and mirror the screen (SurfaceFlinger);
 # uhid: /dev/uinput (0660 uhid); inet: TCP sockets.
+# Socket orinvnc: control socket for the settings app (uid system; orinvnc checks the peer uid too).
 
 on post-fs-data
     mkdir /data/misc/orinvnc 0700 graphics graphics
@@ -11,6 +13,7 @@ service orinvnc /system_ext/bin/orinvnc
     class late_start
     user graphics
     group graphics uhid inet
+    socket orinvnc stream 0660 system system
     disabled
 
 # Fires when either property changes while both hold.

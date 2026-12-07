@@ -1,0 +1,30 @@
+From: tempest3 <konrad_f22@hotmail.com>
+Subject: [PATCH] Drain custom transport buffers in threaded mode
+
+orinvnc encrypts connections (VeNCrypt TLS, RSA-AES) through the
+per-client readFromSocket/hasPendingOnSocket hooks. Decrypted data
+can sit in the transport's buffer, where select() cannot see it, so
+the client thread would wait for the next packet before handling a
+message that has already arrived (for example a key release).
+Upstream drains such buffers only when built with websockets.
+
+---
+diff --git a/src/libvncserver/main.c b/src/libvncserver/main.c
+index 574a24b..63798c9 100644
+--- a/src/libvncserver/main.c
++++ b/src/libvncserver/main.c
+@@ -593,7 +593,13 @@ clientInput(void *data)
+                 rfbProcessClientMessage(cl);
+             } while (webSocketsHasDataInBuffer(cl));
+ #else
+-            rfbProcessClientMessage(cl);
++            /* A custom transport (cl->readFromSocket) may hold already
++             * decrypted data that select() cannot see: drain it. */
++            do {
++                rfbProcessClientMessage(cl);
++            } while (cl->sock != RFB_INVALID_SOCKET &&
++                     cl->state != RFB_SHUTDOWN &&
++                     cl->hasPendingOnSocket(cl));
+ #endif
+         }
+     }

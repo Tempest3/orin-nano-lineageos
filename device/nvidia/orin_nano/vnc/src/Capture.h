@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// orinvnc: screen capture. Mirrors the main display's layer stack into a SECURE virtual display (as
-// frameworks/av/cmds/screenrecord does) whose buffers land in a CpuConsumer, so FLAG_SECURE windows are captured
-// too. Only uid root/graphics/system may create a secure display (SurfaceFlinger::createVirtualDisplay).
+// orinvnc: screen capture. Mirrors the main display's layer stack into a virtual display (as
+// frameworks/av/cmds/screenrecord does) whose buffers land in a CpuConsumer. Full device control uses a SECURE
+// virtual display, so FLAG_SECURE windows are captured too (only uid root/graphics/system may create one,
+// SurfaceFlinger::createVirtualDisplay); limited mode a normal one, where secure layers show black.
 #pragma once
 
 #include <algorithm>
@@ -39,10 +40,11 @@ class Capture {
     static bool queryGeometry(DisplayGeometry* out);
 
     // Starts mirroring at width x height (the VNC framebuffer size, already scaled). maxFps caps SurfaceFlinger's
-    // rendering of the virtual display.
-    bool start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps);
+    // rendering of the virtual display. secure: capture FLAG_SECURE layers too (full device control).
+    bool start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps, bool secure);
     void stop();
     bool running() const { return mDisplayToken != nullptr; }
+    bool secure() const { return mSecure; }
 
     // SurfaceFlinger composes the virtual display only when content changes, and its first frame after start is
     // none at all (boot 63: picture appeared only after a swipe). Forces compositions via a tiny layer change.
@@ -71,6 +73,7 @@ class Capture {
     uint32_t mLogicalWidth = 0;
     uint32_t mLogicalHeight = 0;
     bool mFirstFrame = true;
+    bool mSecure = false;
 };
 
 template <typename DirtyFn>

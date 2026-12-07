@@ -27,10 +27,17 @@ allow orinvnc self:tcp_socket { create_stream_socket_perms };
 allow orinvnc port:tcp_socket name_bind;
 allow orinvnc node:tcp_socket node_bind;
 
-# Password file.
-allow orinvnc orinvnc_data_file:dir search;
-allow orinvnc orinvnc_data_file:file r_file_perms;
+# Settings, password hash, TLS certificate and RSA host key in /data/misc/orinvnc: orinvnc creates and rewrites
+# them (atomic writes: temporary file + rename) and removes the old password file after migrating it.
+allow orinvnc orinvnc_data_file:dir rw_dir_perms;
+allow orinvnc orinvnc_data_file:file create_file_perms;
 
-# Settings.
+# Properties (port, scale, ...); the settings app turns remote access on/off with persist.orinvnc.enable.
 system_internal_prop(orinvnc_prop)
 get_prop(orinvnc, orinvnc_prop)
+set_prop(system_app, orinvnc_prop)
+
+# Control socket /dev/socket/orinvnc (from init) for the Remote access settings app (uid system, system_app).
+type orinvnc_socket, file_type, coredomain_socket, mlstrustedobject;
+allow orinvnc self:unix_stream_socket { accept listen };
+unix_socket_connect(system_app, orinvnc, orinvnc)

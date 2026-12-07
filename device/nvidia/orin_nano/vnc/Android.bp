@@ -14,17 +14,26 @@ cc_binary {
     name: "orinvnc",
     system_ext_specific: true,
     init_rc: ["orinvnc.rc"],
+    // hosttest/ holds host-only tests (gcc + OpenSSL, notes findings/first-boot-access.md); not built here.
     srcs: [
         "src/Capture.cpp",
+        "src/Config.cpp",
+        "src/Control.cpp",
+        "src/Crypto.cpp",
         "src/Input.cpp",
+        "src/Network.cpp",
+        "src/Security.cpp",
+        "src/Transport.cpp",
         "src/main.cpp",
     ],
     static_libs: ["libvncserver_orin"],
     shared_libs: [
         "libbase",
         "libbinder",
+        "libcrypto", // BoringSSL: VeNCrypt TLS, RSA-AES, password hashes
         "libcutils",
         "libgui",
+        "libssl",
         "libjpeg", // Tight encoding in libvncserver_orin (a static lib's shared deps are not linked for us)
         "liblog",
         "libui",

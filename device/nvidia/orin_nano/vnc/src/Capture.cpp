@@ -47,7 +47,7 @@ bool Capture::queryGeometry(DisplayGeometry* out) {
     return out->naturalWidth > 0 && out->logicalWidth > 0;
 }
 
-bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps) {
+bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps, bool secure) {
     stop();
     PhysicalDisplayId displayId;
     if (mainDisplay(&displayId) == nullptr) {
@@ -62,8 +62,9 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mListener = android::sp<FrameListener>::make();
     consumer->setFrameAvailableListener(mListener);
 
-    // Secure: FLAG_SECURE content (lock screen, permission dialogs) is rendered instead of blacked out.
-    sp<IBinder> dpy = SurfaceComposerClient::createVirtualDisplay("orinvnc", /*isSecure=*/true,
+    // Secure (full device control): FLAG_SECURE content (lock screen, permission dialogs) is rendered instead of
+    // blacked out. Limited mode: not secure.
+    sp<IBinder> dpy = SurfaceComposerClient::createVirtualDisplay("orinvnc", /*isSecure=*/secure,
                                                                   // true gave ~15 fps at a 30 cap (boot 63)
                                                                   /*optimizeForPower=*/false,
                                                                   /*uniqueId=*/"", android::gui::Uid::INVALID.val(),
@@ -114,8 +115,10 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mLogicalWidth = geometry.logicalWidth;
     mLogicalHeight = geometry.logicalHeight;
     mFirstFrame = true;
-    ALOGI("capture: %ux%u from %ux%u (rotation %d), max %.0f fps, secure", width, height,
-          geometry.logicalWidth, geometry.logicalHeight, static_cast<int>(geometry.orientation), maxFps);
+    mSecure = secure;
+    ALOGI("capture: %ux%u from %ux%u (rotation %d), max %.0f fps, %s", width, height,
+          geometry.logicalWidth, geometry.logicalHeight, static_cast<int>(geometry.orientation), maxFps,
+          secure ? "secure" : "not secure (limited mode)");
     return true;
 }
 
