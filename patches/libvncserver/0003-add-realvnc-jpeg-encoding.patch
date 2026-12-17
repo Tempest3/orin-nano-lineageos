@@ -1,0 +1,259 @@
+From: tempest3 <konrad_f22@hotmail.com>
+Subject: [PATCH] Add the RealVNC JPEG encoding (21)
+
+RealVNC Viewer accepts no Tight, so against libvncserver it falls
+back to ZRLE. On a game screen that gave orinvnc about 3 updates/s
+at 250-850 KB each. RealVNC lists the JPEG encoding (21) ahead of
+ZRLE, and its wire format is documented in rfbproto ("JPEG
+Encoding"): each rect is a complete JFIF image with no length
+prefix, read up to EOI. TigerVNC 1.16 implements the same encoder.
+
+Send every image with its own DHT/DQT tables, at the client's
+JPEG quality level if it sent one, otherwise Q80 with 4:2:0
+subsampling (RealVNC sends no quality level). Clients asking for
+fewer than 16 bits per pixel (RealVNC's low picture quality
+steps) get ZRLE instead.
+
+Split the JPEG compression out of Tight's SendJpegRect so both
+encodings share it, and fail cleanly when the 16 bpp conversion
+buffer cannot be allocated. ZRLE now labels its rects ZRLE or
+ZYWRLE itself instead of copying preferredEncoding, which would
+mark the fallback rects as JPEG.
+
+---
+diff --git a/include/rfb/rfb.h b/include/rfb/rfb.h
+index 8406692..7f787c7 100644
+--- a/include/rfb/rfb.h
++++ b/include/rfb/rfb.h
+@@ -976,6 +976,7 @@ extern rfbBool rfbSendRectEncodingZlib(rfbClientPtr cl, int x, int y, int w,
+ extern int rfbNumCodedRectsTight(rfbClientPtr cl, int x,int y,int w,int h);
+
+ extern rfbBool rfbSendRectEncodingTight(rfbClientPtr cl, int x,int y,int w,int h);
++extern rfbBool rfbSendRectEncodingJPEG(rfbClientPtr cl, int x,int y,int w,int h);
+ extern rfbBool rfbSendTightHeader(rfbClientPtr cl, int x, int y, int w, int h);
+ extern rfbBool rfbSendCompressedDataTight(rfbClientPtr cl, char *buf, int compressedLen);
+
+diff --git a/include/rfb/rfbproto.h b/include/rfb/rfbproto.h
+index ebcd303..7279b3e 100644
+--- a/include/rfb/rfbproto.h
++++ b/include/rfb/rfbproto.h
+@@ -459,6 +459,7 @@ typedef struct {
+ #define rfbEncodingTRLE 15
+ #define rfbEncodingZRLE 16
+ #define rfbEncodingZYWRLE 17
++#define rfbEncodingJPEG 21 /* RealVNC: each rect is a JFIF image */
+
+ #define rfbEncodingH264               0x48323634
+
+diff --git a/src/libvncserver/rfbserver.c b/src/libvncserver/rfbserver.c
+index 73ef772..ae1d3c7 100644
+--- a/src/libvncserver/rfbserver.c
++++ b/src/libvncserver/rfbserver.c
+@@ -1120,6 +1120,9 @@ rfbSendSupportedEncodings(rfbClientPtr cl)
+ #endif
+ #ifdef LIBVNCSERVER_HAVE_LIBJPEG
+ 	rfbEncodingTight,
++#ifdef LIBVNCSERVER_HAVE_LIBZ
++	rfbEncodingJPEG,
++#endif
+ #endif
+ #ifdef LIBVNCSERVER_HAVE_LIBPNG
+ 	rfbEncodingTightPng,
+@@ -2438,6 +2441,7 @@ rfbProcessClientNormalMessage(rfbClientPtr cl)
+             case rfbEncodingZYWRLE:
+ #ifdef LIBVNCSERVER_HAVE_LIBJPEG
+ 	    case rfbEncodingTight:
++	    case rfbEncodingJPEG:
+ #endif
+ #endif
+ #ifdef LIBVNCSERVER_HAVE_LIBPNG
+@@ -3632,6 +3636,12 @@ rfbSendFramebufferUpdate(rfbClientPtr cl,
+ 	    if (!rfbSendRectEncodingTight(cl, x, y, w, h))
+ 	        goto updateFailed;
+ 	    break;
++#ifdef LIBVNCSERVER_HAVE_LIBZ
++	case rfbEncodingJPEG:
++	    if (!rfbSendRectEncodingJPEG(cl, x, y, w, h))
++	        goto updateFailed;
++	    break;
++#endif
+ #ifdef LIBVNCSERVER_HAVE_LIBPNG
+ 	case rfbEncodingTightPng:
+ 	    if (!rfbSendRectEncodingTightPng(cl, x, y, w, h))
+diff --git a/src/libvncserver/stats.c b/src/libvncserver/stats.c
+index 8af04e3..1837731 100644
+--- a/src/libvncserver/stats.c
++++ b/src/libvncserver/stats.c
+@@ -106,6 +106,7 @@ char *encodingName(uint32_t type, char *buf, int len) {
+     case rfbEncodingUltra:              snprintf(buf, len, "ultra");       break;
+     case rfbEncodingZRLE:               snprintf(buf, len, "ZRLE");        break;
+     case rfbEncodingZYWRLE:             snprintf(buf, len, "ZYWRLE");      break;
++    case rfbEncodingJPEG:               snprintf(buf, len, "JPEG");        break;
+     case rfbEncodingCache:              snprintf(buf, len, "cache");       break;
+     case rfbEncodingCacheEnable:        snprintf(buf, len, "cacheEnable"); break;
+     case rfbEncodingXOR_Zlib:           snprintf(buf, len, "xorZlib");     break;
+diff --git a/src/libvncserver/tight.c b/src/libvncserver/tight.c
+index 2dcf1ab..cbefe48 100644
+--- a/src/libvncserver/tight.c
++++ b/src/libvncserver/tight.c
+@@ -1521,19 +1521,20 @@ DEFINE_MONO_ENCODE_FUNCTION(32)
+  * JPEG compression stuff.
+  */
+
++/*
++ * Compresses a framebuffer rect into a complete JFIF image in
++ * cl->afterEncBuf (*size bytes). Shared by Tight and the JPEG encoding.
++ */
+ static rfbBool
+-SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
++CompressJpeg(rfbClientPtr cl, int x, int y, int w, int h, int quality,
++             int subsamp, unsigned long *size)
+ {
+     unsigned char *srcbuf;
+     int ps = cl->screen->serverFormat.bitsPerPixel / 8;
+-    int subsamp = subsampLevel2tjsubsamp[cl->turboSubsampLevel];
+-    unsigned long size = 0;
+     int flags = 0, pitch;
+     unsigned char *tmpbuf = NULL;
+
+-    if (cl->screen->serverFormat.bitsPerPixel == 8)
+-        return SendFullColorRect(cl, x, y, w, h);
+-
++    *size = 0;
+     if (ps < 2) {
+         rfbLog("Error: JPEG requires 16-bit, 24-bit, or 32-bit pixel format.\n");
+         return 0;
+@@ -1566,8 +1567,10 @@ SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
+         unsigned char *dst;
+         int inRed, inGreen, inBlue, i, j;
+
+-        if((tmpbuf = (unsigned char *)malloc((size_t)w * h * 3)) == NULL)
++        if((tmpbuf = (unsigned char *)malloc((size_t)w * h * 3)) == NULL) {
+             rfbLog("Memory allocation failure!\n");
++            return FALSE;
++        }
+         srcptr = (uint16_t *)&cl->scaledScreen->frameBuffer
+             [y * cl->scaledScreen->paddedWidthInBytes + x * ps];
+         dst = tmpbuf;
+@@ -1612,7 +1615,7 @@ SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
+     }
+
+     if (tjCompress(cl->tightTJ, srcbuf, w, pitch, h, ps, (unsigned char *)cl->afterEncBuf,
+-                   &size, subsamp, quality, flags) == -1) {
++                   size, subsamp, quality, flags) == -1) {
+         rfbLog("JPEG Error: %s\n", tjGetErrorStr());
+         if (tmpbuf) {
+             free(tmpbuf);
+@@ -1625,6 +1628,20 @@ SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
+         free(tmpbuf);
+         tmpbuf = NULL;
+     }
++    return TRUE;
++}
++
++static rfbBool
++SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
++{
++    unsigned long size = 0;
++
++    if (cl->screen->serverFormat.bitsPerPixel == 8)
++        return SendFullColorRect(cl, x, y, w, h);
++
++    if (!CompressJpeg(cl, x, y, w, h, quality,
++                      subsampLevel2tjsubsamp[cl->turboSubsampLevel], &size))
++        return 0;
+
+     if (cl->ublen + TIGHT_MIN_TO_COMPRESS + 1 > UPDATE_BUF_SIZE) {
+         if (!rfbSendUpdateBuf(cl))
+@@ -1637,6 +1654,76 @@ SendJpegRect(rfbClientPtr cl, int x, int y, int w, int h, int quality)
+     return rfbSendCompressedDataTight(cl, cl->afterEncBuf, (int)size);
+ }
+
++#ifdef LIBVNCSERVER_HAVE_LIBZ
++/*
++ * RealVNC JPEG encoding (21, rfbproto "JPEG Encoding"). The rect's payload
++ * is a complete JFIF image with no length prefix: the client reads up to
++ * the EOI marker. Every image carries its own DHT and DQT tables, so the
++ * client never has to reuse tables from an earlier rect.
++ *
++ * Clients asking for fewer than 16 bits per pixel (RealVNC's low picture
++ * quality steps) and 8-bit server framebuffers get ZRLE, which every
++ * client offering JPEG also accepts. Both send one rect per call, so the
++ * rect count in rfbSendFramebufferUpdate stays right.
++ */
++#define JPEG_DEFAULT_QUALITY 80
++
++rfbBool
++rfbSendRectEncodingJPEG(rfbClientPtr cl, int x, int y, int w, int h)
++{
++    rfbFramebufferUpdateRectHeader rect;
++    unsigned long size = 0;
++    int quality = cl->turboQualityLevel;
++    int subsamp = subsampLevel2tjsubsamp[cl->turboSubsampLevel];
++    int i, portionLen;
++
++    if (!cl->format.trueColour || cl->format.bitsPerPixel < 16 ||
++        cl->screen->serverFormat.bitsPerPixel < 16)
++        return rfbSendRectEncodingZRLE(cl, x, y, w, h);
++
++    /* No quality hint from the client (RealVNC sends none): 4:2:0. */
++    if (quality < 1 || quality > 100) {
++        quality = JPEG_DEFAULT_QUALITY;
++        subsamp = TJ_420;
++    }
++
++    if (!CompressJpeg(cl, x, y, w, h, quality, subsamp, &size))
++        return FALSE;
++
++    if (cl->ublen + sz_rfbFramebufferUpdateRectHeader > UPDATE_BUF_SIZE) {
++        if (!rfbSendUpdateBuf(cl))
++            return FALSE;
++    }
++
++    rect.r.x = Swap16IfLE(x);
++    rect.r.y = Swap16IfLE(y);
++    rect.r.w = Swap16IfLE(w);
++    rect.r.h = Swap16IfLE(h);
++    rect.encoding = Swap32IfLE(rfbEncodingJPEG);
++    memcpy(&cl->updateBuf[cl->ublen], (char *)&rect,
++           sz_rfbFramebufferUpdateRectHeader);
++    cl->ublen += sz_rfbFramebufferUpdateRectHeader;
++
++    rfbStatRecordEncodingSent(cl, rfbEncodingJPEG,
++                              sz_rfbFramebufferUpdateRectHeader + (int)size,
++                              sz_rfbFramebufferUpdateRectHeader +
++                              w * h * (cl->format.bitsPerPixel / 8));
++
++    portionLen = UPDATE_BUF_SIZE;
++    for (i = 0; i < (int)size; i += portionLen) {
++        if (i + portionLen > (int)size)
++            portionLen = (int)size - i;
++        if (cl->ublen + portionLen > UPDATE_BUF_SIZE) {
++            if (!rfbSendUpdateBuf(cl))
++                return FALSE;
++        }
++        memcpy(&cl->updateBuf[cl->ublen], cl->afterEncBuf + i, portionLen);
++        cl->ublen += portionLen;
++    }
++    return TRUE;
++}
++#endif
++
+ static void
+ PrepareRowForImg(rfbClientPtr cl,
+                   uint8_t *dst,
+diff --git a/src/libvncserver/zrle.c b/src/libvncserver/zrle.c
+index d79227a..33f255e 100644
+--- a/src/libvncserver/zrle.c
++++ b/src/libvncserver/zrle.c
+@@ -201,7 +201,9 @@ rfbBool rfbSendRectEncodingZRLE(rfbClientPtr cl, int x, int y, int w, int h)
+   rect.r.y = Swap16IfLE(y);
+   rect.r.w = Swap16IfLE(w);
+   rect.r.h = Swap16IfLE(h);
+-  rect.encoding = Swap32IfLE(cl->preferredEncoding);
++  /* Not preferredEncoding: the JPEG encoding falls back to ZRLE. */
++  rect.encoding = Swap32IfLE(cl->zywrleLevel ? rfbEncodingZYWRLE
++                                             : rfbEncodingZRLE);
+
+   memcpy(cl->updateBuf+cl->ublen, (char *)&rect,
+          sz_rfbFramebufferUpdateRectHeader);
