@@ -14,6 +14,9 @@
 //  persist.orinvnc.scale        framebuffer scale, 0.25-1.0 (default 1.0)
 //  persist.orinvnc.max_fps      capture rate, 1-120 (default 30); paced here, SurfaceFlinger is not capped
 //  persist.orinvnc.right_button "back" = right click sends BACK (read per click; default: ignored)
+// Without init (e.g. started as root by a Magisk service script) orinvnc creates /dev/socket/orinvnc itself.
+// `orinvnc control` is a client for that socket: one request per stdin line, replies on stdout; after a WATCH
+// line it stays connected, forwards further stdin lines (LOCKED 0|1) and prints notifications (CHANGED).
 #define LOG_TAG "orinvnc"
 
 #include <arpa/inet.h>
@@ -21,6 +24,8 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -28,6 +33,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <sstream>
@@ -57,6 +63,7 @@ using android::base::GetProperty;
 namespace {
 
 constexpr const char* kDataDir = "/data/misc/orinvnc";
+constexpr const char* kControlPath = "/dev/socket/orinvnc";  // where init puts the "orinvnc" socket
 constexpr int kMaxUnauthenticated = 8;  // connections still in the handshake (each holds a thread)
 
 struct Listener {
@@ -305,7 +312,101 @@ std::string statusLines() {
 
 }  // namespace
 
-int main() {
+namespace {
+
+// The control socket when init didn't create one: only when running as root (no init service), mode 0660
+// root:system like the init socket. Control::peerAllowed still admits only root and system.
+int ownControlSocket() {
+    if (getuid() != 0) return -1;
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    strlcpy(addr.sun_path, kControlPath, sizeof(addr.sun_path));
+    unlink(kControlPath);
+    const mode_t old = umask(0177);
+    const bool bound = bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    umask(old);
+    if (!bound || chown(kControlPath, 0, 1000) != 0 || chmod(kControlPath, 0660) != 0) {
+        ALOGE("control socket %s: %s", kControlPath, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    ALOGI("no init socket: created %s", kControlPath);
+    return fd;
+}
+
+int connectControl() {
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    strlcpy(addr.sun_path, kControlPath, sizeof(addr.sun_path));
+    if (fd < 0 || connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        fprintf(stderr, "orinvnc control: %s: %s\n", kControlPath, strerror(errno));
+        if (fd >= 0) close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+bool sendLine(int fd, const std::string& line) {
+    const std::string s = line + "\n";
+    return send(fd, s.data(), s.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(s.size());
+}
+
+void copyReplies(int fd) {
+    char buf[512];
+    ssize_t n;
+    while ((n = recv(fd, buf, sizeof(buf), 0)) > 0) fwrite(buf, 1, static_cast<size_t>(n), stdout);
+    fflush(stdout);
+}
+
+int controlClient() {
+    std::string line;
+    char buf[1024];
+    while (fgets(buf, sizeof(buf), stdin)) {
+        line = buf;
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+        if (line.empty()) continue;
+        const int fd = connectControl();
+        if (fd < 0) return 1;
+        if (!sendLine(fd, line)) {
+            close(fd);
+            return 1;
+        }
+        if (line != "WATCH") {
+            copyReplies(fd);
+            close(fd);
+            continue;
+        }
+        // WATCH: forward stdin to the socket and the socket to stdout until either side ends.
+        pollfd fds[2] = {{STDIN_FILENO, POLLIN, 0}, {fd, POLLIN, 0}};
+        while (poll(fds, 2, -1) >= 0) {
+            if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+                const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                fwrite(buf, 1, static_cast<size_t>(n), stdout);
+                fflush(stdout);
+            }
+            if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+                const ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
+                if (n <= 0 || send(fd, buf, static_cast<size_t>(n), MSG_NOSIGNAL) != n) break;
+            }
+        }
+        close(fd);
+        return 0;
+    }
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 2 && strcmp(argv[1], "control") == 0) return controlClient();
+    if (argc != 1) {
+        fprintf(stderr, "usage: orinvnc [control]\n");
+        return 2;
+    }
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, onSignal);
     signal(SIGINT, onSignal);
@@ -364,7 +465,8 @@ int main() {
     gScreen->backgroundLoop = TRUE;  // per-client threads (rfbStartOnHoldClient); our own listeners stay here
     applyGeometry(geometry);
 
-    const int controlFd = android_get_control_socket("orinvnc");
+    int controlFd = android_get_control_socket("orinvnc");
+    if (controlFd < 0) controlFd = ownControlSocket();
     if (controlFd < 0 || !gControl.start(controlFd, &gConfig, statusLines, [] {})) {
         ALOGW("no control socket: settings cannot be changed, limited mode treats the device as locked");
     }
