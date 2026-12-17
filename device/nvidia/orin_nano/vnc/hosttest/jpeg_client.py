@@ -6,6 +6,7 @@ Checks:
   2. JPEG incremental update: two separate rects, both enc 21, stream stays in sync.
   3. 8 bpp client asking for JPEG: falls back to ZRLE (16).
   4. Tight with a JPEG quality level still works (refactored SendJpegRect).
+  5-7. Patch 0004: JPEG listed after ZRLE is still used; no JPEG listed keeps ZRLE; Tight first keeps Tight.
 """
 import io
 import socket
@@ -216,6 +217,27 @@ for _ in range(n if n != 0xFFFF else 64):
         break
 check("Tight JPEG still works", got_jpeg)
 c.s.close()
+
+
+def first_encoding(encs):
+    """Full update for a 32 bpp client with this SetEncodings list: the first rect's encoding."""
+    c = Conn(port)
+    c.handshake()
+    c.set_encodings(encs)
+    c.request(False)
+    c.update_header()
+    enc = c.rect_header()[4]
+    c.s.close()
+    return enc
+
+
+# 5-7: libvncserver patch 0004, JPEG preferred when listed anywhere.
+e = first_encoding([24, 15, 22, 16, 21, 0])  # RealVNC 2026-12-17: ZRLE picked over the rest
+check("ZRLE listed before JPEG: JPEG preferred", e == 21, f"enc={e}")
+e = first_encoding([24, 15, 22, 16, 0])
+check("no JPEG listed: ZRLE stays", e == 16, f"enc={e}")
+e = first_encoding([7, 16, 21, 0])
+check("Tight listed first: Tight keeps priority", e == 7, f"enc={e}")
 
 print("ALL PASS" if fails == 0 else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

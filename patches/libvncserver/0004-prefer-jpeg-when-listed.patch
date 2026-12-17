@@ -1,0 +1,84 @@
+From: tempest3 <konrad_f22@hotmail.com>
+Subject: [PATCH] Prefer JPEG when a client lists it; log lists
+
+RealVNC Viewer chose ZRLE at its High, Medium and Low picture
+quality against orinvnc (2026-12-17): about 4.5 updates/s at
+870 KB each in full colour. Patch 0003 assumed RealVNC lists
+JPEG (21) ahead of ZRLE; it does not, so 0003 never applied.
+
+If the client lists JPEG anywhere and the first supported
+encoding is a lossless one (Raw, RRE, CoRRE, Hextile, Zlib, ZRLE,
+ZYWRLE), use JPEG instead. Tight keeps priority. Clients below
+16 bpp still get ZRLE (rfbSendRectEncodingJPEG falls back).
+
+Log every SetEncodings list in the client's order, so the next
+viewer that misbehaves can be read from the log; the encrypted
+transports hide it from packet captures.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+diff --git a/src/libvncserver/rfbserver.c b/src/libvncserver/rfbserver.c
+--- a/src/libvncserver/rfbserver.c
++++ b/src/libvncserver/rfbserver.c
+@@ -2372,7 +2372,11 @@
+      */
+     case rfbSetEncodings:
+     {
++        char encList[640];         /* the client's list, in its order, for the log */
++        size_t encListLen = 0;
++        rfbBool listedJpeg = FALSE;
+
++        encList[0] = '\0';
+         if ((n = rfbReadExact(cl, ((char *)&msg) + 1,
+                            sz_rfbSetEncodingsMsg - 1)) <= 0) {
+             if (n != 0)
+@@ -2425,6 +2429,14 @@
+             }
+             enc = Swap32IfLE(enc);
+
++            if (encListLen < sizeof(encList) - 16) {
++                int w = snprintf(encList + encListLen, sizeof(encList) - encListLen, "%s%d",
++                                 encListLen ? " " : "", (int)enc);
++                if (w > 0) encListLen += (size_t)w;
++            }
++            if (enc == rfbEncodingJPEG)
++                listedJpeg = TRUE;
++
+             switch (enc) {
+
+             case rfbEncodingCopyRect:
+@@ -2641,7 +2653,34 @@
+             }
+         }
+
++        rfbLog("Client %s encodings: %s\n", cl->host, encList);
+
++#if defined(LIBVNCSERVER_HAVE_LIBZ) && defined(LIBVNCSERVER_HAVE_LIBJPEG)
++        /*
++         * RealVNC Viewer picks ZRLE first at its High, Medium and Low picture
++         * quality; on a moving picture ZRLE costs several times the bandwidth
++         * of JPEG. A client that lists JPEG (21) anywhere gets it in place of
++         * a lossless encoding. Tight (JPEG inside) keeps priority.
++         * rfbSendRectEncodingJPEG still falls back to ZRLE below 16 bpp.
++         */
++        if (listedJpeg) {
++            switch (cl->preferredEncoding) {
++            case rfbEncodingRaw:
++            case rfbEncodingRRE:
++            case rfbEncodingCoRRE:
++            case rfbEncodingHextile:
++            case rfbEncodingZlib:
++            case rfbEncodingZRLE:
++            case rfbEncodingZYWRLE:
++                rfbLog("Client %s lists JPEG: preferring it over %s\n", cl->host,
++                       encodingName(cl->preferredEncoding, encBuf, sizeof(encBuf)));
++                cl->preferredEncoding = rfbEncodingJPEG;
++                break;
++            default:
++                break;
++            }
++        }
++#endif
+
+         if (cl->preferredEncoding == -1) {
+             if (lastPreferredEncoding==-1) {
