@@ -118,6 +118,8 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mFirstFrame = true;
     mSecure = secure;
     mHasHeld = false;
+    mGateOpen = true;
+    mFrames = mDiscarded = 0;
     ALOGI("capture: %ux%u from %ux%u (rotation %d), %s", width, height, geometry.logicalWidth,
           geometry.logicalHeight, static_cast<int>(geometry.orientation),
           secure ? "secure" : "not secure (limited mode)");
@@ -140,7 +142,8 @@ void Capture::stop() {
     if (mDisplayToken != nullptr) {
         SurfaceComposerClient::destroyVirtualDisplay(mDisplayToken);
         mDisplayToken.clear();
-        ALOGI("capture: stopped");
+        ALOGI("capture: stopped (%llu frames taken, %llu discarded while hidden)",
+              static_cast<unsigned long long>(mFrames), static_cast<unsigned long long>(mDiscarded));
     }
     mMirrorRoot.clear();
     mNudge.clear();
@@ -152,16 +155,45 @@ void Capture::stop() {
     mListener.clear();
 }
 
-// Locks each queued frame and keeps the newest, dropping older ones (the client only ever needs the latest
-// picture). Needs maxLockedBuffers >= 2: the held frame stays locked while the next one is locked.
+// Locks each queued frame. Gate open: keeps the newest, dropping older ones (the client only ever needs the latest
+// picture), then closes the gate. Gate closed: releases it unused (Capture.h). Needs maxLockedBuffers >= 2: the
+// held frame stays locked while the next one is locked.
 void Capture::drain() {
     if (!mConsumer || !mListener->available.exchange(false)) return;
     CpuConsumer::LockedBuffer next;
+    bool got = false;
     while (mConsumer->lockNextBuffer(&next) == NO_ERROR) {
+        if (!mGateOpen) {
+            mConsumer->unlockBuffer(next);
+            ++mDiscarded;
+            continue;
+        }
+        ++mFrames;
         releaseHeld();
         mHeld = next;
         mHasHeld = true;
+        got = true;
     }
+    if (got) closeGate();
+}
+
+void Capture::requestFrame() {
+    if (mDisplayToken == nullptr || mGateOpen) return;
+    if (std::chrono::steady_clock::now() - mClosedAt < kMinClosed) return;
+    SurfaceComposerClient::Transaction t;
+    t.show(mMirrorRoot);
+    if (mNudge != nullptr) t.show(mNudge);
+    t.apply();
+    mGateOpen = true;
+}
+
+void Capture::closeGate() {
+    SurfaceComposerClient::Transaction t;
+    t.hide(mMirrorRoot);
+    if (mNudge != nullptr) t.hide(mNudge);
+    t.apply();
+    mGateOpen = false;
+    mClosedAt = std::chrono::steady_clock::now();
 }
 
 void Capture::releaseHeld() {

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 
@@ -52,8 +53,19 @@ class Capture {
     // none at all (boot 63: picture appeared only after a swipe). Forces compositions via a tiny layer change.
     void kick(bool phase);
 
-    // Takes every queued frame off the BufferQueue and keeps only the newest one, locked, until update(). Call it
-    // every main-loop tick, so SurfaceFlinger never waits for a free buffer, whatever the capture rate.
+    // Frame gate. Uncapped, SurfaceFlinger composed the virtual display (by GPU) on every frame it composed, ~40/s
+    // under a game, and each composite waited for it: the game got its buffers back late and lost ~25% of its
+    // frame rate (traces 2026-12-17). So the mirror is shown only while a frame is wanted: requestFrame() shows it
+    // (a geometry change, handled on the next vsync because nothing is capped, so no frozen picture), and the
+    // first frame that arrives hides it again. Hiding costs SurfaceFlinger one composition of the now-empty
+    // display; then it skips the display (empty and was empty) until the next requestFrame(). Frames that arrive
+    // while hidden (that empty one, a late real one) are discarded; the gate reopens only kMinClosed after
+    // closing, by when they are through.
+    void requestFrame();
+
+    // Takes every queued frame off the BufferQueue. While the gate is open, keeps the newest, locked, until
+    // update() and closes the gate; while it is closed, releases them unused. Call it every main-loop tick, before
+    // requestFrame(), so SurfaceFlinger never waits for a free buffer.
     void drain();
 
     // If a frame is held (drain() runs first): copies it into fb (width*4 bytes per row, RGBX), calls
@@ -69,6 +81,9 @@ class Capture {
     };
 
     void releaseHeld();
+    void closeGate();
+
+    static constexpr std::chrono::milliseconds kMinClosed{34};  // 4 vsyncs at 120 Hz
 
     android::sp<FrameListener> mListener;
     android::sp<android::CpuConsumer> mConsumer;
@@ -83,6 +98,10 @@ class Capture {
     bool mSecure = false;
     android::CpuConsumer::LockedBuffer mHeld;  // newest frame, locked (maxLockedBuffers 2: one held, one to swap in)
     bool mHasHeld = false;
+    bool mGateOpen = true;  // start() shows the mirror: the first frame comes without a request
+    std::chrono::steady_clock::time_point mClosedAt;
+    uint64_t mFrames = 0;     // taken while the gate was open (this capture)
+    uint64_t mDiscarded = 0;  // released unused while it was closed
 };
 
 template <typename DirtyFn>

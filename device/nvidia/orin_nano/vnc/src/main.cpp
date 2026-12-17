@@ -393,10 +393,12 @@ int main() {
         }
         if (gClients == 0 && gCapture.running()) gCapture.stop();
         runKick();
-        // Frames are taken off the queue every tick (SurfaceFlinger must never wait for a buffer) but compared,
-        // copied and sent at most gMaxFps times a second; the newest frame waits, held, until then.
+        // Frames are taken off the queue every tick (SurfaceFlinger must never wait for a buffer). A frame is asked
+        // for at most gMaxFps times a second (Capture::requestFrame: SurfaceFlinger composes the VNC picture only
+        // then, so a game keeps its frame rate); it arrives a vsync later and is compared, copied and sent.
         gCapture.drain();
         if (gClients > 0 && now >= gNextFrameAt) {
+            gCapture.requestFrame();
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
             // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
             uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
