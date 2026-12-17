@@ -44,6 +44,9 @@
 #include "Config.h"
 #include "Control.h"
 #include "Input.h"  // includes rfb/rfb.h after the Android headers (zconf.h `far`)
+extern "C" {
+#include <rfb/rfbregion.h>  // sraRgnEmpty (no C++ guard of its own)
+}
 #include "Network.h"
 #include "Security.h"
 
@@ -222,6 +225,24 @@ int unauthenticatedClients() {
     return n;
 }
 
+// True if a logged-in client is waiting for an update: it sent a FramebufferUpdateRequest that no update has
+// answered yet (libvncserver adds to requestedRegion on a request and empties it when it sends, under updateMutex).
+// Frames are captured only then, so SurfaceFlinger composes the VNC picture at the viewer's pace (RealVNC/ZRLE
+// ~5/s), not at max_fps.
+bool clientWantsUpdate() {
+    bool want = false;
+    rfbClientIteratorPtr it = rfbGetClientIterator(gScreen);
+    while (rfbClientPtr cl = rfbClientIteratorNext(it)) {
+        ClientState* s = clientState(cl);
+        if (!s || !s->authenticated) continue;
+        LOCK(cl->updateMutex);
+        if (!sraRgnEmpty(cl->requestedRegion)) want = true;
+        UNLOCK(cl->updateMutex);
+    }
+    rfbReleaseClientIterator(it);
+    return want;
+}
+
 void acceptFrom(Listener* l) {
     if (l->fd < 0) return;
     while (true) {
@@ -394,11 +415,12 @@ int main() {
         if (gClients == 0 && gCapture.running()) gCapture.stop();
         runKick();
         // Frames are taken off the queue every tick (SurfaceFlinger must never wait for a buffer). A frame is asked
-        // for at most gMaxFps times a second (Capture::requestFrame: SurfaceFlinger composes the VNC picture only
-        // then, so a game keeps its frame rate); it arrives a vsync later and is compared, copied and sent.
+        // for only while a client waits for an update, at most gMaxFps times a second (Capture::requestFrame:
+        // SurfaceFlinger composes the VNC picture only then, so a game keeps its frame rate); it arrives a vsync
+        // later and is compared, copied and sent.
         gCapture.drain();
         if (gClients > 0 && now >= gNextFrameAt) {
-            gCapture.requestFrame();
+            if (clientWantsUpdate()) gCapture.requestFrame();
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
             // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
             uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
@@ -413,7 +435,11 @@ int main() {
                                       static_cast<int>(by2));
             }
             if (got) {
-                gNextFrameAt = now + std::chrono::microseconds(static_cast<int64_t>(1e6f / gMaxFps));
+                // Unchanged picture: the client's request stays open, so look again only after 100 ms (each look
+                // costs SurfaceFlinger two compositions; a static screen needs none).
+                const auto interval = std::chrono::microseconds(static_cast<int64_t>(1e6f / gMaxFps));
+                gNextFrameAt = now + (bx2 > bx1 ? interval : std::max<std::chrono::microseconds>(
+                                                                 interval, std::chrono::milliseconds(100)));
             }
         }
     }
