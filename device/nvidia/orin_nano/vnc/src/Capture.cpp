@@ -47,7 +47,7 @@ bool Capture::queryGeometry(DisplayGeometry* out) {
     return out->naturalWidth > 0 && out->logicalWidth > 0;
 }
 
-bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps, bool secure) {
+bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, bool secure) {
     stop();
     PhysicalDisplayId displayId;
     if (mainDisplay(&displayId) == nullptr) {
@@ -68,7 +68,8 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
                                                                   // true gave ~15 fps at a 30 cap (boot 63)
                                                                   /*optimizeForPower=*/false,
                                                                   /*uniqueId=*/"", android::gui::Uid::INVALID.val(),
-                                                                  maxFps);
+                                                                  // 0 = no SurfaceFlinger rate cap (Capture.h)
+                                                                  /*requestedRefreshRate=*/0.0f);
     if (dpy == nullptr) {
         ALOGE("capture: createVirtualDisplay failed (uid must be root/graphics/system)");
         return false;
@@ -116,8 +117,9 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mLogicalHeight = geometry.logicalHeight;
     mFirstFrame = true;
     mSecure = secure;
-    ALOGI("capture: %ux%u from %ux%u (rotation %d), max %.0f fps, %s", width, height,
-          geometry.logicalWidth, geometry.logicalHeight, static_cast<int>(geometry.orientation), maxFps,
+    mHasHeld = false;
+    ALOGI("capture: %ux%u from %ux%u (rotation %d), %s", width, height, geometry.logicalWidth,
+          geometry.logicalHeight, static_cast<int>(geometry.orientation),
           secure ? "secure" : "not secure (limited mode)");
     return true;
 }
@@ -143,22 +145,29 @@ void Capture::stop() {
     mMirrorRoot.clear();
     mNudge.clear();
     if (mConsumer != nullptr) {
+        releaseHeld();
         mConsumer->abandon();
         mConsumer.clear();
     }
     mListener.clear();
 }
 
-// Locks the newest queued frame, dropping older ones (the client only ever needs the latest picture).
-// Needs maxLockedBuffers >= 2: hold one frame while trying to lock a newer one.
-bool Capture::lockNewest(CpuConsumer::LockedBuffer* out) {
-    if (mConsumer->lockNextBuffer(out) != NO_ERROR) return false;
+// Locks each queued frame and keeps the newest, dropping older ones (the client only ever needs the latest
+// picture). Needs maxLockedBuffers >= 2: the held frame stays locked while the next one is locked.
+void Capture::drain() {
+    if (!mConsumer || !mListener->available.exchange(false)) return;
     CpuConsumer::LockedBuffer next;
     while (mConsumer->lockNextBuffer(&next) == NO_ERROR) {
-        mConsumer->unlockBuffer(*out);
-        *out = next;
+        releaseHeld();
+        mHeld = next;
+        mHasHeld = true;
     }
-    return true;
+}
+
+void Capture::releaseHeld() {
+    if (!mHasHeld) return;
+    mConsumer->unlockBuffer(mHeld);
+    mHasHeld = false;
 }
 
 }  // namespace orinvnc

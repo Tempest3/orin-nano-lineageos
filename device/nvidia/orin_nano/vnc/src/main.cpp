@@ -12,7 +12,7 @@
 //  persist.orinvnc.port         TCP port (default 5900, the standard VNC port)
 //  persist.orinvnc.interface    Tailscale interface (default: any, 100.64.0.0/10 only; checked every 2 s)
 //  persist.orinvnc.scale        framebuffer scale, 0.25-1.0 (default 1.0)
-//  persist.orinvnc.max_fps      capture rate cap (default 60)
+//  persist.orinvnc.max_fps      capture rate, 1-120 (default 30); paced here, SurfaceFlinger is not capped
 //  persist.orinvnc.right_button "back" = right click sends BACK (read per click; default: ignored)
 #define LOG_TAG "orinvnc"
 
@@ -72,6 +72,7 @@ std::atomic<int> gClients{0};
 std::mutex gInputLock;
 float gScale = 1.0f;
 float gMaxFps = 30.0f;
+std::chrono::steady_clock::time_point gNextFrameAt;  // capture pacing: the next frame is used at or after this
 int gKickPhase = 0;
 std::chrono::steady_clock::time_point gKickAt;
 int gPort = 5900;
@@ -110,7 +111,7 @@ void fbSize(const DisplayGeometry& g, uint32_t* w, uint32_t* h) {
 void startCapture() {
     uint32_t w, h;
     fbSize(gGeometry, &w, &h);
-    if (!gCapture.start(gGeometry, w, h, gMaxFps, gFull)) return;
+    if (!gCapture.start(gGeometry, w, h, gFull)) return;
     gInput.setGeometry(gGeometry, w, h);
     gKickPhase = 1;
     gKickAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
@@ -169,7 +170,12 @@ enum rfbNewClientAction newClient(rfbClientPtr cl) {
     const int n = ++gClients;
     static const char* const kOrigin[] = {"localhost", "Tailscale", "LAN"};
     ALOGI("client %s connected via %s (%d)", cl->host ? cl->host : "?", kOrigin[static_cast<int>(state->origin)], n);
-    if (!gCapture.running()) startCapture();
+    if (!gCapture.running()) {
+        // The first client of a capture must not see the previous session's last picture (a stale image looks
+        // like a frozen screen if the capture fails to deliver): black until the first frame.
+        std::fill(gFramebuffer.begin(), gFramebuffer.end(), 0);
+        startCapture();
+    }
     return RFB_CLIENT_ACCEPT;
 }
 
@@ -303,7 +309,8 @@ int main() {
     gPort = GetIntProperty("persist.orinvnc.port", 5900, 1, 65535);
     const std::string tsInterface = GetProperty("persist.orinvnc.interface", "");
     if (!android::base::ParseFloat(GetProperty("persist.orinvnc.scale", "1.0"), &gScale, 0.25f, 1.0f)) gScale = 1.0f;
-    gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 60, 1, 120));
+    gMaxFps = static_cast<float>(GetIntProperty("persist.orinvnc.max_fps", 30, 1, 120));
+    ALOGI("capture rate: up to %.0f fps", gMaxFps);
 
     android::ProcessState::self()->startThreadPool();  // BufferQueue callbacks arrive over binder
 
@@ -386,7 +393,10 @@ int main() {
         }
         if (gClients == 0 && gCapture.running()) gCapture.stop();
         runKick();
-        if (gClients > 0) {
+        // Frames are taken off the queue every tick (SurfaceFlinger must never wait for a buffer) but compared,
+        // copied and sent at most gMaxFps times a second; the newest frame waits, held, until then.
+        gCapture.drain();
+        if (gClients > 0 && now >= gNextFrameAt) {
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
             // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
             uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
@@ -399,6 +409,9 @@ int main() {
             if (got && bx2 > bx1) {
                 rfbMarkRectAsModified(gScreen, static_cast<int>(bx1), static_cast<int>(by1), static_cast<int>(bx2),
                                       static_cast<int>(by2));
+            }
+            if (got) {
+                gNextFrameAt = now + std::chrono::microseconds(static_cast<int64_t>(1e6f / gMaxFps));
             }
         }
     }

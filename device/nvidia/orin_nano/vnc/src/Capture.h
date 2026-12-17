@@ -39,9 +39,11 @@ class Capture {
     // Reads the main display's current geometry. Returns false if no physical display is found.
     static bool queryGeometry(DisplayGeometry* out);
 
-    // Starts mirroring at width x height (the VNC framebuffer size, already scaled). maxFps caps SurfaceFlinger's
-    // rendering of the virtual display. secure: capture FLAG_SECURE layers too (full device control).
-    bool start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, float maxFps, bool secure);
+    // Starts mirroring at width x height (the VNC framebuffer size, already scaled). secure: capture FLAG_SECURE
+    // layers too (full device control). SurfaceFlinger is asked for no rate cap: a capped virtual display is left
+    // out on off-phase vsyncs and misses layer-stack rebuilds, so it can keep an empty layer list and never
+    // compose again (frozen picture, 2026-12-17). The caller paces the capture instead (update()).
+    bool start(const DisplayGeometry& geometry, uint32_t width, uint32_t height, bool secure);
     void stop();
     bool running() const { return mDisplayToken != nullptr; }
     bool secure() const { return mSecure; }
@@ -50,8 +52,13 @@ class Capture {
     // none at all (boot 63: picture appeared only after a swipe). Forces compositions via a tiny layer change.
     void kick(bool phase);
 
-    // If a new frame arrived: copies the newest one into fb (width*4 bytes per row, RGBX) and calls
-    // dirty(x1, y1, x2, y2) for each 32x32 tile that changed. Returns true if a frame was consumed.
+    // Takes every queued frame off the BufferQueue and keeps only the newest one, locked, until update(). Call it
+    // every main-loop tick, so SurfaceFlinger never waits for a free buffer, whatever the capture rate.
+    void drain();
+
+    // If a frame is held (drain() runs first): copies it into fb (width*4 bytes per row, RGBX), calls
+    // dirty(x1, y1, x2, y2) for each 32x32 tile that changed and releases it. Returns true if a frame was used.
+    // The caller paces this to the capture rate; a frame held in between is replaced by newer ones, never lost.
     template <typename DirtyFn>
     bool update(uint8_t* fb, DirtyFn dirty);
 
@@ -61,7 +68,7 @@ class Capture {
         void onFrameAvailable(const android::BufferItem&) override { available = true; }
     };
 
-    bool lockNewest(android::CpuConsumer::LockedBuffer* out);
+    void releaseHeld();
 
     android::sp<FrameListener> mListener;
     android::sp<android::CpuConsumer> mConsumer;
@@ -74,13 +81,15 @@ class Capture {
     uint32_t mLogicalHeight = 0;
     bool mFirstFrame = true;
     bool mSecure = false;
+    android::CpuConsumer::LockedBuffer mHeld;  // newest frame, locked (maxLockedBuffers 2: one held, one to swap in)
+    bool mHasHeld = false;
 };
 
 template <typename DirtyFn>
 bool Capture::update(uint8_t* fb, DirtyFn dirty) {
-    if (!mConsumer || !mListener->available.exchange(false)) return false;
-    android::CpuConsumer::LockedBuffer buf;
-    if (!lockNewest(&buf)) return false;
+    drain();
+    if (!mHasHeld) return false;
+    const android::CpuConsumer::LockedBuffer& buf = mHeld;
 
     constexpr uint32_t kTile = 32;
     const uint32_t w = std::min(mWidth, buf.width);
@@ -104,7 +113,7 @@ bool Capture::update(uint8_t* fb, DirtyFn dirty) {
         }
     }
     mFirstFrame = false;
-    mConsumer->unlockBuffer(buf);
+    releaseHeld();
     return true;
 }
 
