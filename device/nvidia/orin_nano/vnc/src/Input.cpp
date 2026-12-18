@@ -166,11 +166,25 @@ void Input::sync(int fd) {
 
 // Framebuffer point (scaled, rotated as the user sees it) -> panel coordinates. Android rotates raw touchscreen
 // coordinates by the display orientation (InputReader, orientation-aware internal touchscreen); this is the inverse.
+// A logical size that differs from the panel (`wm size`, e.g. a portrait phone screen on a landscape monitor) is
+// shown scaled to fit and centered, and touches outside that area are dropped: map into the same area, with the
+// integer math of LogicalDisplay::configureDisplayLocked. Same size (the Orin's headless display): no change.
 void Input::toNatural(int x, int y, int32_t* nx, int32_t* ny) const {
     const int64_t lw = mGeometry.logicalWidth, lh = mGeometry.logicalHeight;
     const int64_t w = mGeometry.naturalWidth, h = mGeometry.naturalHeight;
-    const int64_t lx = std::clamp<int64_t>(static_cast<int64_t>(x) * lw / mFbWidth, 0, lw - 1);
-    const int64_t ly = std::clamp<int64_t>(static_cast<int64_t>(y) * lh / mFbHeight, 0, lh - 1);
+    const bool sideways = mGeometry.orientation == android::ui::ROTATION_90 ||
+                          mGeometry.orientation == android::ui::ROTATION_270;
+    const int64_t pw = sideways ? h : w, ph = sideways ? w : h;  // panel as oriented on screen
+    int64_t dw = pw, dh = ph;
+    if (pw * lh < ph * lw) {
+        dh = lh * pw / lw;  // letterbox: bars top and bottom
+    } else {
+        dw = lw * ph / lh;  // pillarbox: bars left and right
+    }
+    const int64_t left = (pw - dw) / 2, top = (ph - dh) / 2;
+    const int64_t fx = std::clamp<int64_t>(static_cast<int64_t>(x) * lw / mFbWidth, 0, lw - 1);
+    const int64_t fy = std::clamp<int64_t>(static_cast<int64_t>(y) * lh / mFbHeight, 0, lh - 1);
+    const int64_t lx = left + fx * dw / lw, ly = top + fy * dh / lh;
     int64_t rx = lx, ry = ly;
     switch (mGeometry.orientation) {
         case android::ui::ROTATION_90:  rx = w - 1 - ly; ry = lx; break;
