@@ -158,11 +158,18 @@ void Capture::stop() {
 // Locks each queued frame. Gate open: keeps the newest, dropping older ones (the client only ever needs the latest
 // picture), then closes the gate. Gate closed: releases it unused (Capture.h). Needs maxLockedBuffers >= 2: the
 // held frame stays locked while the next one is locked.
+// At most kMaxDrain buffers per call. lockNextBuffer waits for the buffer's acquire fence; where that fence is
+// still pending when the buffer is queued (Pi 5: v3d, about one vsync), a new frame arrives during every wait and
+// an unbounded loop never returns. The main loop then starves: no new clients, no capture stop on disconnect
+// (Pi 5, 2026-12-17). Leftovers set `available` again, so the next main-loop round continues.
 void Capture::drain() {
     if (!mConsumer || !mListener->available.exchange(false)) return;
+    constexpr int kMaxDrain = 4;
     CpuConsumer::LockedBuffer next;
     bool got = false;
-    while (mConsumer->lockNextBuffer(&next) == NO_ERROR) {
+    int taken = 0;
+    while (taken < kMaxDrain && mConsumer->lockNextBuffer(&next) == NO_ERROR) {
+        ++taken;
         if (!mGateOpen) {
             mConsumer->unlockBuffer(next);
             ++mDiscarded;
@@ -174,6 +181,7 @@ void Capture::drain() {
         mHasHeld = true;
         got = true;
     }
+    if (taken == kMaxDrain) mListener->available.store(true);
     if (got) closeGate();
 }
 
