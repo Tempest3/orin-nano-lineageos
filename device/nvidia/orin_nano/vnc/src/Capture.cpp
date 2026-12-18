@@ -120,7 +120,7 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mHasHeld = false;
     mGateOpen = true;
     mWantFrame = false;
-    mFrames = mDiscarded = 0;
+    mFrames = mDiscarded = mEmpty = 0;
     ALOGI("capture: %ux%u from %ux%u (rotation %d), %s", width, height, geometry.logicalWidth,
           geometry.logicalHeight, static_cast<int>(geometry.orientation),
           secure ? "secure" : "not secure (limited mode)");
@@ -143,8 +143,9 @@ void Capture::stop() {
     if (mDisplayToken != nullptr) {
         SurfaceComposerClient::destroyVirtualDisplay(mDisplayToken);
         mDisplayToken.clear();
-        ALOGI("capture: stopped (%llu frames taken, %llu discarded while hidden)",
-              static_cast<unsigned long long>(mFrames), static_cast<unsigned long long>(mDiscarded));
+        ALOGI("capture: stopped (%llu frames taken, %llu discarded while hidden, %llu empty dropped)",
+              static_cast<unsigned long long>(mFrames), static_cast<unsigned long long>(mDiscarded),
+              static_cast<unsigned long long>(mEmpty));
     }
     mMirrorRoot.clear();
     mNudge.clear();
@@ -182,6 +183,17 @@ void Capture::drain() {
             ++mDiscarded;
             continue;
         }
+        // The empty composition after a hide, arriving late (hide latched a vsync late, or SurfaceFlinger
+        // behind): queued after the next requestFrame(), it was taken as the answer and sent as a black frame
+        // every 20-40 s (Pi 5, 2026-12-18). Drop it; the main loop asks again after kMinClosed.
+        if (isEmptyFrame(next)) {
+            mConsumer->unlockBuffer(next);
+            mWantFrame = false;
+            if (++mEmpty <= 5 || mEmpty % 100 == 0) {
+                ALOGI("capture: empty frame dropped (%llu so far)", static_cast<unsigned long long>(mEmpty));
+            }
+            continue;
+        }
         ++mFrames;
         releaseHeld();
         mHeld = next;
@@ -189,6 +201,23 @@ void Capture::drain() {
         mWantFrame = false;
     }
     if (taken == kMaxDrain) mListener->available.store(true);
+}
+
+// SurfaceFlinger composes an empty display by clearing it to transparent (SkiaRenderEngine drawLayers:
+// SK_ColorTRANSPARENT) and drawing nothing; a mirrored screen is covered by opaque layers. So: alpha 0 at all of a
+// 4x4 grid of sample points = the empty frame. Buffers are RGBA_8888 (alpha = byte 3).
+bool Capture::isEmptyFrame(const CpuConsumer::LockedBuffer& buf) {
+    if (buf.format != android::PIXEL_FORMAT_RGBA_8888 || buf.data == nullptr || buf.width == 0 || buf.height == 0) {
+        return false;
+    }
+    for (uint32_t gy = 0; gy < 4; ++gy) {
+        const uint32_t y = (2 * gy + 1) * buf.height / 8;
+        for (uint32_t gx = 0; gx < 4; ++gx) {
+            const uint32_t x = (2 * gx + 1) * buf.width / 8;
+            if (buf.data[(static_cast<size_t>(y) * buf.stride + x) * 4 + 3] != 0) return false;
+        }
+    }
+    return true;
 }
 
 bool Capture::requestFrame() {

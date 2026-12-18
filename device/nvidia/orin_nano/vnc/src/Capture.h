@@ -83,6 +83,7 @@ class Capture {
 
     void releaseHeld();
     void closeGate();
+    static bool isEmptyFrame(const android::CpuConsumer::LockedBuffer& buf);
 
     static constexpr std::chrono::milliseconds kMinClosed{34};  // 4 vsyncs at 120 Hz
 
@@ -104,6 +105,7 @@ class Capture {
     std::chrono::steady_clock::time_point mClosedAt;
     uint64_t mFrames = 0;     // taken while the gate was open (this capture)
     uint64_t mDiscarded = 0;  // released unused while it was closed
+    uint64_t mEmpty = 0;      // empty compositions (a late hide) dropped in place of a frame
 };
 
 template <typename DirtyFn>
