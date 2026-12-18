@@ -119,6 +119,7 @@ bool Capture::start(const DisplayGeometry& geometry, uint32_t width, uint32_t he
     mSecure = secure;
     mHasHeld = false;
     mGateOpen = true;
+    mWantFrame = false;
     mFrames = mDiscarded = 0;
     ALOGI("capture: %ux%u from %ux%u (rotation %d), %s", width, height, geometry.logicalWidth,
           geometry.logicalHeight, static_cast<int>(geometry.orientation),
@@ -155,22 +156,28 @@ void Capture::stop() {
     mListener.clear();
 }
 
-// Locks each queued frame. Gate open: keeps the newest, dropping older ones (the client only ever needs the latest
-// picture), then closes the gate. Gate closed: releases it unused (Capture.h). Needs maxLockedBuffers >= 2: the
+// Locks each queued frame. A frame queued while the gate is open closes it at once, before any lock, and the first
+// frame locked after that is kept (Capture.h); the rest are released unused. Needs maxLockedBuffers >= 2: the
 // held frame stays locked while the next one is locked.
-// At most kMaxDrain buffers per call. lockNextBuffer waits for the buffer's acquire fence; where that fence is
-// still pending when the buffer is queued (Pi 5: v3d, about one vsync), a new frame arrives during every wait and
-// an unbounded loop never returns. The main loop then starves: no new clients, no capture stop on disconnect
-// (Pi 5, 2026-12-17). Leftovers set `available` again, so the next main-loop round continues.
+// Closing before the lock matters where the acquire fence is still pending when the buffer is queued (Pi 5: v3d,
+// the GPU composition finishes 20-35 ms later under a game): the gate used to close only after up to kMaxDrain
+// such waits, so SurfaceFlinger composed the mirror on 5-6 vsyncs per frame used, ~6 frames/s, uneven
+// (atrace 2026-12-18).
+// At most kMaxDrain buffers per call: a new frame can arrive during every fence wait, and an unbounded loop never
+// returns. The main loop then starves: no new clients, no capture stop on disconnect (Pi 5, 2026-12-17).
+// Leftovers set `available` again, so the next main-loop round continues.
 void Capture::drain() {
     if (!mConsumer || !mListener->available.exchange(false)) return;
+    if (mGateOpen) {
+        closeGate();
+        mWantFrame = true;
+    }
     constexpr int kMaxDrain = 4;
     CpuConsumer::LockedBuffer next;
-    bool got = false;
     int taken = 0;
     while (taken < kMaxDrain && mConsumer->lockNextBuffer(&next) == NO_ERROR) {
         ++taken;
-        if (!mGateOpen) {
+        if (!mWantFrame) {
             mConsumer->unlockBuffer(next);
             ++mDiscarded;
             continue;
@@ -179,20 +186,20 @@ void Capture::drain() {
         releaseHeld();
         mHeld = next;
         mHasHeld = true;
-        got = true;
+        mWantFrame = false;
     }
     if (taken == kMaxDrain) mListener->available.store(true);
-    if (got) closeGate();
 }
 
-void Capture::requestFrame() {
-    if (mDisplayToken == nullptr || mGateOpen) return;
-    if (std::chrono::steady_clock::now() - mClosedAt < kMinClosed) return;
+bool Capture::requestFrame() {
+    if (mDisplayToken == nullptr || mGateOpen) return false;
+    if (std::chrono::steady_clock::now() - mClosedAt < kMinClosed) return false;
     SurfaceComposerClient::Transaction t;
     t.show(mMirrorRoot);
     if (mNudge != nullptr) t.show(mNudge);
     t.apply();
     mGateOpen = true;
+    return true;
 }
 
 void Capture::closeGate() {

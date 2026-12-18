@@ -249,18 +249,21 @@ int unauthenticatedClients() {
     return n;
 }
 
-// True if a logged-in client is waiting for an update: it sent a FramebufferUpdateRequest that no update has
-// answered yet (libvncserver adds to requestedRegion on a request and empties it when it sends, under updateMutex).
-// Frames are captured only then, so SurfaceFlinger composes the VNC picture at the viewer's pace (RealVNC/ZRLE
-// ~5/s), not at max_fps.
-bool clientWantsUpdate() {
+// True if a logged-in client needs a new frame: it waits for an update (a FramebufferUpdateRequest that no update
+// has answered yet: libvncserver adds to requestedRegion on a request and empties it when it sends), or it has
+// been sent everything captured so far (modifiedRegion empty: libvncserver removes what it sends), so the next
+// frame is captured while the viewer still draws the last one. At most one unsent frame is captured ahead, so
+// SurfaceFlinger composes the VNC picture at the viewer's pace (RealVNC/ZRLE ~5/s), not at max_fps.
+// Capturing only on request made every frame wait for capture (Pi 5 under a game: ~39 ms), encoding (~7 ms) and
+// the viewer (~20 ms) in a row: 12 frames/s at AVNC (atrace 2026-12-18).
+bool clientNeedsFrame() {
     bool want = false;
     rfbClientIteratorPtr it = rfbGetClientIterator(gScreen);
     while (rfbClientPtr cl = rfbClientIteratorNext(it)) {
         ClientState* s = clientState(cl);
         if (!s || !s->authenticated) continue;
         LOCK(cl->updateMutex);
-        if (!sraRgnEmpty(cl->requestedRegion)) want = true;
+        if (!sraRgnEmpty(cl->requestedRegion) || sraRgnEmpty(cl->modifiedRegion)) want = true;
         UNLOCK(cl->updateMutex);
     }
     rfbReleaseClientIterator(it);
@@ -547,8 +550,11 @@ int main(int argc, char** argv) {
         }
         const bool inputActive =
             now - std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(inputAt)) < kInputActive;
+        // The max_fps interval counts from the request: from the capture it added the request-to-capture time (Pi 5
+        // under a game: ~30 ms, as the GPU composition finishes late), one frame per 4-5 vsyncs (atrace 2026-12-18).
+        static std::chrono::steady_clock::time_point requestedAt;
         if (gClients > 0 && now >= gNextFrameAt) {
-            if (clientWantsUpdate()) gCapture.requestFrame();
+            if (clientNeedsFrame() && gCapture.requestFrame()) requestedAt = now;
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
             // frame (sluggish vs droidVNC-NG, which marks the whole screen; boot 63).
             uint32_t bx1 = UINT32_MAX, by1 = UINT32_MAX, bx2 = 0, by2 = 0;
@@ -566,10 +572,10 @@ int main(int argc, char** argv) {
                 // Unchanged picture: the client's request stays open, so look again only after 100 ms (each look
                 // costs SurfaceFlinger two compositions; a static screen needs none). Not right after input.
                 const auto interval = std::chrono::microseconds(static_cast<int64_t>(1e6f / gMaxFps));
-                gNextFrameAt = now + (bx2 > bx1 || inputActive
-                                          ? interval
-                                          : std::max<std::chrono::microseconds>(interval,
-                                                                                std::chrono::milliseconds(100)));
+                gNextFrameAt = bx2 > bx1 || inputActive
+                                   ? requestedAt + interval
+                                   : now + std::max<std::chrono::microseconds>(interval,
+                                                                               std::chrono::milliseconds(100));
             }
         }
     }
