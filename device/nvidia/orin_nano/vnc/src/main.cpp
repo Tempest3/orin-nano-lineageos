@@ -83,6 +83,15 @@ std::mutex gInputLock;
 float gScale = 1.0f;
 float gMaxFps = 30.0f;
 std::chrono::steady_clock::time_point gNextFrameAt;  // capture pacing: the next frame is used at or after this
+// Last forwarded input (steady_clock ticks; client threads write it). For kInputActive after input the capture
+// looks at the full rate even on an unchanged picture (an app answers a tap a few frames later), instead of the
+// 100 ms idle backoff that made taps feel laggy over VNC (Pi 5, 2026-12-17).
+std::atomic<int64_t> gInputAt{0};
+constexpr std::chrono::milliseconds kInputActive{1000};
+
+void noteInput() {
+    gInputAt.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+}
 int gKickPhase = 0;
 std::chrono::steady_clock::time_point gKickAt;
 int gPort = 5900;
@@ -192,16 +201,24 @@ enum rfbNewClientAction newClient(rfbClientPtr cl) {
 void pointerEvent(int buttonMask, int x, int y, rfbClientPtr cl) {
     {
         std::lock_guard<std::mutex> lock(gInputLock);
-        if (inputAllowed()) gInput.pointer(buttonMask, x, y);
-        else gInput.releaseAll();
+        if (inputAllowed()) {
+            gInput.pointer(buttonMask, x, y);
+            noteInput();
+        } else {
+            gInput.releaseAll();
+        }
     }
     rfbDefaultPtrAddEvent(buttonMask, x, y, cl);
 }
 
 void keyEvent(rfbBool down, rfbKeySym keysym, rfbClientPtr) {
     std::lock_guard<std::mutex> lock(gInputLock);
-    if (inputAllowed()) gInput.key(down, keysym);
-    else gInput.releaseAll();
+    if (inputAllowed()) {
+        gInput.key(down, keysym);
+        noteInput();
+    } else {
+        gInput.releaseAll();
+    }
 }
 
 void closeListener(Listener* l) {
@@ -521,6 +538,15 @@ int main(int argc, char** argv) {
         // SurfaceFlinger composes the VNC picture only then, so a game keeps its frame rate); it arrives a vsync
         // later and is compared, copied and sent.
         gCapture.drain();
+        // New input: look now rather than after a pending idle backoff.
+        static int64_t inputSeen = 0;
+        const int64_t inputAt = gInputAt.load(std::memory_order_relaxed);
+        if (inputAt != inputSeen) {
+            inputSeen = inputAt;
+            if (gNextFrameAt > now) gNextFrameAt = now;
+        }
+        const bool inputActive =
+            now - std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(inputAt)) < kInputActive;
         if (gClients > 0 && now >= gNextFrameAt) {
             if (clientWantsUpdate()) gCapture.requestFrame();
             // One bounding box per frame: per-tile rects made Tight encode hundreds of tiny JPEGs per scrolled
@@ -538,10 +564,12 @@ int main(int argc, char** argv) {
             }
             if (got) {
                 // Unchanged picture: the client's request stays open, so look again only after 100 ms (each look
-                // costs SurfaceFlinger two compositions; a static screen needs none).
+                // costs SurfaceFlinger two compositions; a static screen needs none). Not right after input.
                 const auto interval = std::chrono::microseconds(static_cast<int64_t>(1e6f / gMaxFps));
-                gNextFrameAt = now + (bx2 > bx1 ? interval : std::max<std::chrono::microseconds>(
-                                                                 interval, std::chrono::milliseconds(100)));
+                gNextFrameAt = now + (bx2 > bx1 || inputActive
+                                          ? interval
+                                          : std::max<std::chrono::microseconds>(interval,
+                                                                                std::chrono::milliseconds(100)));
             }
         }
     }
