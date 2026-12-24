@@ -135,6 +135,7 @@ Notes:
 | nvgpu 0001 remove path not `__exit` | GKI modpost section mismatch (fatal) | **working**; upstream → LineageOS nvgpu / nvidia |
 | nvgpu 0002 gpccs dump: NULL check before use | kernel panic in `ga10b_gr_falcon_gpccs_dump_stats` when a PMU fault happens before gr init (boot 18; the fault itself was R36 firmware, see 3.6) | **working**; upstream → LineageOS nvgpu / nvidia |
 | nvidia-oot 0001 nvmap `MODULE_IMPORT_NS` string form | android17-6.18 exports `close_fd` under `ANDROID_GKI_VFS_internal_...` | **working**; **replace with Gerrit #497188** in the next kernel rebuild (same fix + nvscic2c-pcie) |
+| nvidia-oot 0002 real r8168 driver on 6.18, ASPM off | in-tree r8169 hits TX timeouts under load (SMMU faults from the NIC, then `transmit queue 0 timed out`), also with ASPM off. NVIDIA builds r8168 as an empty dummy on Linux ≥ 6.9; the patch builds the real one (EEE ops, no MWI calls), and `modules.mk` loads it instead of r8169 | boots, 1 Gbit/s, short load test OK (build 93); **long test pending** |
 
 ### 3.3 Mesa (`patches/mesa/`)
 Base tree: Mesa main (`edce88a39ed`) + MR 34914 (NVK nvgpu backend) + the

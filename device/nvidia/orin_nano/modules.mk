@@ -36,9 +36,10 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD += \
 BOARD_VENDOR_KERNEL_MODULES_LOAD += \
     dwmac-tegra
 
-# Realtek ethernet
+# Realtek ethernet: NVIDIA's out-of-tree r8168 (patches/kernel/nvidia-oot/0002), as on L4T Ubuntu.
+# In-tree r8169 hits TX timeouts under load; it stays in vendor_dlkm but is not loaded.
 BOARD_VENDOR_KERNEL_MODULES_LOAD += \
-    r8169
+    r8168
 
 # Tegra hdmi audio
 ifeq ($(TARGET_KERNEL_VERSION),6.12)

@@ -1,0 +1,117 @@
+r8168: build the real driver on 6.18, ASPM off
+
+NVIDIA replaces r8168 with an empty dummy module on Linux 6.9 and
+later. The in-tree r8169 hits TX timeouts under load on the Orin
+Nano dev kit (RTL8168h), so build the real driver:
+
+- use the dummy only with NV_OOT_REALTEK_R8168_DUMMY=y
+- convert the EEE ethtool ops to struct ethtool_keee (Linux 6.9)
+- skip pci_set_mwi/pci_clear_mwi: GKI does not export them, and MWI
+  does not exist on PCIe
+- build without ASPM and dynamic ASPM: the driver then disables L0s,
+  L1 and clock PM at probe, the state L4T Ubuntu runs this NIC in
+
+orin-lineage.
+---
+diff --git a/drivers/net/ethernet/realtek/r8168/Makefile b/drivers/net/ethernet/realtek/r8168/Makefile
+index 8cb70f5..bb471fb 100644
+--- a/drivers/net/ethernet/realtek/r8168/Makefile
++++ b/drivers/net/ethernet/realtek/r8168/Makefile
+@@ -33,8 +33,8 @@
+ LINUX_VERSION := $(shell expr $(VERSION) \* 256 + $(PATCHLEVEL))
+ LINUX_VERSION_6_9 := $(shell expr 6 \* 256 + 9)
+
+-# Use dummy R8168 driver for K69 and later
+-ifeq ($(shell test $(LINUX_VERSION) -ge $(LINUX_VERSION_6_9); echo $$?),0)
++# Dummy R8168 driver only on request (NVIDIA: K69 and later). orin-lineage
++ifeq ($(NV_OOT_REALTEK_R8168_DUMMY),y)
+ obj-m := r8168.o
+ r8168-objs := r8168_dummy.o
+ else
+@@ -45,12 +45,12 @@ ENABLE_REALWOW_SUPPORT = n
+ ENABLE_DASH_SUPPORT = n
+ ENABLE_DASH_PRINTER_SUPPORT = n
+ CONFIG_DOWN_SPEED_100 = n
+-CONFIG_ASPM = y
++CONFIG_ASPM = n
+ ENABLE_S5WOL = y
+ ENABLE_S5_KEEP_CURR_MAC = n
+ ENABLE_EEE = y
+ ENABLE_S0_MAGIC_PACKET = n
+-CONFIG_DYNAMIC_ASPM = y
++CONFIG_DYNAMIC_ASPM = n
+ ENABLE_USE_FIRMWARE_FILE = n
+ CONFIG_CTAP_SHORT_OFF = n
+ ENABLE_MULTIPLE_TX_QUEUE = n
+diff --git a/drivers/net/ethernet/realtek/r8168/r8168_n.c b/drivers/net/ethernet/realtek/r8168/r8168_n.c
+index 1a03d75..a82dc3b 100644
+--- a/drivers/net/ethernet/realtek/r8168/r8168_n.c
++++ b/drivers/net/ethernet/realtek/r8168/r8168_n.c
+@@ -96,6 +96,12 @@
+ #include "rtltool.h"
+ #include "r8168_firmware.h"
+
++#if defined(CONFIG_TEGRA_SYSTEM_TYPE_ACK)
++/* GKI does not export these. Memory-Write-Invalidate does not exist on PCIe (the bit is hardwired to 0). */
++#define pci_set_mwi(pdev) (0)
++#define pci_clear_mwi(pdev) do { } while (0)
++#endif
++
+ #ifdef ENABLE_R8168_PROCFS
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+@@ -8047,6 +8053,42 @@ out:
+
+         return rc;
+ }
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0)
++/* The ops take struct ethtool_keee (link mode bitmaps). All modes this chip has are in the first 32 bits. */
++static int
++rtl_ethtool_get_keee(struct net_device *net, struct ethtool_keee *kedata)
++{
++        struct ethtool_eee edata = {};
++        int rc = rtl_ethtool_get_eee(net, &edata);
++
++        if (rc)
++                return rc;
++
++        kedata->supported[0] = edata.supported;
++        kedata->advertised[0] = edata.advertised;
++        kedata->lp_advertised[0] = edata.lp_advertised;
++        kedata->tx_lpi_timer = edata.tx_lpi_timer;
++        kedata->tx_lpi_enabled = edata.tx_lpi_enabled;
++        kedata->eee_active = edata.eee_active;
++        kedata->eee_enabled = edata.eee_enabled;
++
++        return 0;
++}
++
++static int
++rtl_ethtool_set_keee(struct net_device *net, struct ethtool_keee *kedata)
++{
++        struct ethtool_eee edata = {
++                .advertised = (u32)kedata->advertised[0],
++                .tx_lpi_timer = kedata->tx_lpi_timer,
++                .tx_lpi_enabled = kedata->tx_lpi_enabled,
++                .eee_enabled = kedata->eee_enabled,
++        };
++
++        return rtl_ethtool_set_eee(net, &edata);
++}
++#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0) */
+ #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3,6,0) */
+
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(3,0,0)
+@@ -8124,7 +8166,10 @@ static const struct ethtool_ops rtl8168_ethtool_ops = {
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(3,5,0)
+         .get_ts_info        = ethtool_op_get_ts_info,
+ #endif //LINUX_VERSION_CODE >= KERNEL_VERSION(3,5,0)
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3,6,0)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,9,0)
++        .get_eee = rtl_ethtool_get_keee,
++        .set_eee = rtl_ethtool_set_keee,
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(3,6,0)
+         .get_eee = rtl_ethtool_get_eee,
+         .set_eee = rtl_ethtool_set_eee,
+ #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3,6,0) */
